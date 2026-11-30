@@ -3,15 +3,17 @@ The map report, drawn straight to PDF with ReportLab.
 
 Takes the fields from context.build_context and the figures from
 builder.build_figures and returns the PDF as bytes. This file is the report's
-template: its wording and layout live here (they were ported from the original
-Word template, Luma_Report_Template.docx).
+template: its wording and layout live here (ported from the Word template,
+Luma_Report_Template.docx, November 2026 revision with its tracked changes accepted).
 
 Things that differ from that Word template, on purpose:
   * footnotes are numbered notes at the end of their section (ReportLab has no
     page-bottom footnotes);
   * the scene table's "Path/Row" heading and the imagery source note follow the
     sensor, so a Sentinel-2 report does not cite Landsat;
-  * the contents table's entries are links, and the PDF carries bookmarks.
+  * the contents table's entries are links, and the PDF carries bookmarks;
+  * typing slips in the Word file (missing spaces, stray punctuation, "sebagain",
+    "drastic") are corrected; the reviewers' comments in it are not applied.
 """
 import io
 import os
@@ -127,15 +129,15 @@ def _styles():
 
 
 GLOSSARY = (
-    ('Citra komposit', 'Gabungan beberapa citra satelit dalam satu periode yang piksel berawannya dibuang.'),
-    ('Data sampel / validasi', 'Lokasi berkelas lahan diketahui; sampel untuk melatih model, validasi (terpisah) untuk menguji peta.'),
-    ('LULC', 'Land Use and Land Cover: penggunaan lahan (fungsi bagi manusia) dan tutupan lahan (yang menutupi permukaan).'),
-    ('Matriks kesalahan', 'Tabel yang membandingkan kelas sebenarnya dengan kelas hasil peta pada lokasi uji.'),
-    ('Piksel / resolusi spasial', 'Kotak terkecil penyusun peta; resolusi adalah panjang sisinya di lapangan (mis. 30 m).'),
-    ('Prediktor / indeks spektral', 'Data masukan model; indeks spektral adalah rumus kanal citra untuk menonjolkan objek, mis. NDVI untuk vegetasi.'),
-    ('Random Forest', 'Metode pembelajaran mesin yang menggabungkan banyak pohon keputusan dengan suara terbanyak.'),
+    ('Citra komposit', 'Gabungan beberapa citra satelit dalam satu periode setelah piksel berawan dihapus.'),
+    ('Data sampel / data validasi', 'Lokasi yang kelas lahannya telah diketahui. Data sampel digunakan untuk melatih model, sedangkan data validasi (terpisah dari data sampel) digunakan untuk menguji peta.'),
+    ('LULC', 'Land Use and Land Cover (penggunaan dan tutupan lahan). Penggunaan lahan menunjukkan fungsi lahan bagi manusia, sedangkan tutupan lahan menunjukkan material yang menutupi permukaan bumi.'),
+    ('Matriks kesalahan (confusion matrix)', 'Tabel yang membandingkan kelas sebenarnya dengan kelas hasil peta pada lokasi uji.'),
+    ('Piksel / resolusi spasial', 'Piksel adalah kotak terkecil penyusun peta. Resolusi spasial adalah panjang sisi piksel di lapangan (misalnya 30 m).'),
+    ('Prediktor / indeks spektral', 'Prediktor adalah data masukan model. Indeks spektral adalah rumus yang menggabungkan kanal citra untuk menonjolkan objek tertentu, misalnya NDVI untuk vegetasi.'),
+    ('Random Forest', 'Algoritma pembelajaran mesin yang menggabungkan hasil banyak pohon keputusan melalui suara terbanyak.'),
     ('Selang kepercayaan', 'Rentang nilai yang kemungkinan besar memuat akurasi sebenarnya.'),
-    ('Transformed Divergence', 'Ukuran keterpisahan spektral dua kelas, bernilai 0–2.'),
+    ('Transformed Divergence (TD)', 'Ukuran keterpisahan spektral antara dua kelas, dengan nilai 0–2.'),
 )
 REFERENCES = (
     'Anderson, J. R., Hardy, E. E., Roach, J. T., &amp; Witmer, R. E. (1976). A Land Use and Land Cover Classification System for Use with Remote Sensor Data. USGS Professional Paper 964.',
@@ -357,35 +359,43 @@ class _Report:
     # ------------------------------------------------------------ pages
 
     def draw_cover_block(self, canv, doc):
-        """The pink "about Luma" block at the foot of the cover page."""
-        block_h, banner_h = 88 * mm, WIDTH * 264 / 1152
+        """The pink "about Luma" block at the foot of the cover page, as tall as its text needs."""
+        banner_h = WIDTH * 264 / 1152
+        inner, gap = WIDTH - 16 * mm, 3 * mm
+        paras = []
+        for text, style in (
+            ('Peta tutupan lahan, untuk semua.', 'cover_block_title'),
+            ('Luma (Land Use Mapping for All) adalah aplikasi berbasis komputasi awan yang memungkinkan pembuatan '
+             'peta penggunaan dan tutupan lahan dari citra satelit terbuka tanpa memerlukan kemampuan pemrograman. '
+             'Prosesnya dilakukan melalui lima tahap: (1) pengguna menentukan wilayah kajian, periode waktu, dan '
+             'sumber citra satelit; (2) pengguna mendefinisikan kelas penggunaan atau tutupan lahan; (3) pengguna '
+             'menyediakan sampel lokasi sebagai data pelatihan; (4) pengguna menentukan parameter pemetaan; dan '
+             '(5) Luma secara otomatis melatih model klasifikasi, menghasilkan peta, serta mengevaluasi tingkat '
+             'akurasinya.', 'cover_block_text'),
+            ('Luma dikembangkan sebagai bagian dari <b>Epistem</b>   ·   luma.epistem.io', 'cover_block_text'),
+        ):
+            para = Paragraph(text, self.S[style])
+            paras.append((para, para.wrap(inner, A4[1])[1]))
+        block_h = max(88 * mm, banner_h + 6 * mm + sum(h + gap for _para, h in paras) + 5 * mm)
+
         x, y = MARGIN, MARGIN
         canv.saveState()
         canv.setFillColor(PINK)
         canv.rect(x, y, WIDTH, block_h, stroke=0, fill=1)
         if self.banner and os.path.isfile(self.banner):
             canv.drawImage(self.banner, x, y + block_h - banner_h, width=WIDTH, height=banner_h)
-        inner, cursor = WIDTH - 16 * mm, y + block_h - banner_h - 6 * mm
-        for text, style in (
-            ('Peta tutupan lahan, untuk semua.', 'cover_block_title'),
-            ('Luma (Land Use Mapping for All) adalah aplikasi berbasis cloud tanpa koding untuk membuat peta '
-             'penggunaan dan tutupan lahan dari citra satelit publik. Pengguna memilih wilayah dan periode, '
-             'menentukan kelas lahan, dan memberi contoh lokasi; Luma lalu melatih model, menghasilkan peta, '
-             'dan mengukur akurasinya.', 'cover_block_text'),
-            ('Bagian dari <b>Epistem</b>   ·   luma.epistem.io', 'cover_block_text'),
-        ):
-            para = Paragraph(text, self.S[style])
-            _w, h = para.wrap(inner, block_h)
+        cursor = y + block_h - banner_h - 6 * mm
+        for para, h in paras:
             cursor -= h
             para.drawOn(canv, x + 8 * mm, cursor)
-            cursor -= 3 * mm
+            cursor -= gap
         canv.restoreState()
 
     def cover(self):
         c = self.c
         r, a, pe, im = c['report'], c['aoi'], c['period'], c['imagery']
         self.add(Spacer(1, 4 * mm))
-        self.p('Laporan Peta  ·  Luma Powered by Epistem', 'cover_kicker')
+        self.p('Laporan Peta Penggunaan dan Tutupan Lahan  ·  Luma Powered by Epistem', 'cover_kicker')
         self.add(Spacer(1, 5 * mm))
         self.p('Laporan Peta Penggunaan<br/>dan Tutupan Lahan', 'cover_title')
         self.add(Spacer(1, 22 * mm))
@@ -408,12 +418,13 @@ class _Report:
         toc.dotsMinLevel = 0
         self.add(Paragraph('Daftar Isi', self.S['toc_title']),
                  HRFlowable(width='100%', thickness=1, color=PINK, spaceBefore=1, spaceAfter=6), toc, Spacer(1, 10))
-        self.box('Penting dibaca sebelum menggunakan laporan ini',
-                 'Laporan ini dibuat otomatis oleh Luma dari wilayah, periode, data sampel, dan pengaturan yang '
-                 'dimasukkan pengguna. Peta dan angka di dalamnya adalah hasil pemodelan citra satelit, sehingga '
-                 'mengandung ketidakpastian dan kesalahan klasifikasi. Laporan ini bukan peta resmi dan tidak boleh '
-                 'menjadi satu-satunya dasar keputusan hukum, perizinan, keuangan, atau klaim karbon. Padukan dengan '
-                 'data lapangan dan penilaian ahli. Penafian lengkap ada di Bagian 9.', 'grey')
+        self.box('Catatan penting sebelum menggunakan laporan ini',
+                 'Laporan ini disusun secara otomatis oleh Luma berdasarkan wilayah kajian, periode waktu, data sampel, '
+                 'dan pengaturan yang ditentukan oleh pengguna. Peta dan angka yang disajikan merupakan hasil pemodelan '
+                 'citra satelit sehingga mengandung ketidakpastian dan kesalahan klasifikasi. Laporan ini bukan '
+                 'merupakan peta resmi dan tidak boleh dijadikan satu-satunya dasar dalam pengambilan keputusan hukum, '
+                 'perizinan, keuangan, maupun klaim karbon. Hasil laporan ini sebaiknya dipadukan dengan data lapangan '
+                 'dan penilaian ahli. Penafian selengkapnya tersedia pada Bagian 9.', 'grey')
         self.add(PageBreak())
 
     def summary(self):
@@ -428,13 +439,14 @@ class _Report:
             ('Akurasi model', '{}%'.format(ma['oa']), 'Kategori {}'.format(ma['level_label'])),
             ('Tingkat keyakinan peta', fit['level_label'], 'Sudah uji tematik' if th['done'] else 'Belum uji tematik'),
         ])
-        self.p('Peta ini menggambarkan penggunaan dan tutupan lahan di {} seluas sekitar {} hektare untuk periode {}. '
-               'Peta disusun dengan Luma dari gabungan {} citra satelit {} pada resolusi {}, dan membagi lahan ke '
-               'dalam {} kelas menurut {}.'.format(E(a['display_name']), a['area_ha'], E(pe['period_label']),
-                                                   im['scene_count'], E(im['sensor']), a['resolution_label'],
-                                                   cl['n_classes'], cl['scheme_label']))
-        text = 'Tutupan lahan yang paling luas adalah {}, sekitar {} ha atau {}% wilayah, disusul {} ({}%)'.format(
-            E(top[0]['name']), top[0]['area_ha'], top[0]['pct'], E(top[1]['name']), top[1]['pct'])
+        self.p('Peta ini menggambarkan penggunaan dan tutupan lahan di {} dengan luas sekitar {} hektare untuk periode '
+               '{}. Peta disusun menggunakan Luma dari gabungan {} citra satelit {} pada resolusi {}, dan '
+               'mengklasifikasikan lahan ke dalam {} kelas berdasarkan {}.'.format(
+                   E(a['display_name']), a['area_ha'], E(pe['period_label']), im['scene_count'], E(im['sensor']),
+                   a['resolution_label'], cl['n_classes'], cl['scheme_label']))
+        text = ('Tutupan lahan terluas adalah {}, yaitu sekitar {} ha atau {}% dari total wilayah, diikuti oleh '
+                '{} ({}%)'.format(E(top[0]['name']), top[0]['area_ha'], top[0]['pct'], E(top[1]['name']),
+                                  top[1]['pct']))
         if len(top) > 2:
             text += ' dan {} ({}%)'.format(E(top[2]['name']), top[2]['pct'])
         text += '.'
@@ -442,66 +454,70 @@ class _Report:
             text += ' Secara keseluruhan, {}% wilayah tertutup vegetasi dan {}% berupa tutupan non-vegetasi.'.format(
                 res['veg_pct'], res['nonveg_pct'])
         self.p(text)
-        text = 'Dalam pengujian internal, model mengenali kelas dengan benar pada {}% sampel uji (kategori {}).'.format(
+        text = 'Pada pengujian internal, model mengklasifikasikan {}% sampel uji dengan benar (kategori {}).'.format(
             ma['oa'], ma['level_label'])
         if th['done']:
-            text += (' Pengujian terhadap {} titik validasi independen menghasilkan akurasi tematik {}%, dengan selang '
-                     'kepercayaan 95% antara {}.'.format(th['n_points'], th['oa'], th['ci']))
+            text += (' Pengujian terhadap {} titik validasi independen menghasilkan akurasi tematik sebesar {}%, dengan '
+                     'selang kepercayaan 95% antara {}.'.format(th['n_points'], th['oa'], th['ci']))
         else:
-            text += (' Akurasi tematik belum diuji karena belum ada data validasi independen, sehingga tingkat '
-                     'keyakinan peta belum dapat dipastikan.')
+            text += (' Akurasi tematik belum diuji karena data validasi independen belum tersedia, sehingga tingkat '
+                     'keandalan peta ini belum dapat dipastikan.')
         self.p(text)
         self.p({
-            'high': 'Dengan tingkat akurasi ini, peta dapat menjadi acuan awal untuk perencanaan tingkat lanskap. '
-                    'Untuk keputusan di tingkat tapak, hasilnya tetap perlu diperiksa di lapangan.',
-            'medium': 'Dengan tingkat akurasi ini, peta cocok untuk melihat gambaran umum dan menandai area yang perlu '
-                      'diperhatikan. Kelas dengan akurasi rendah (Bagian 7) perlu diperiksa ulang sebelum dipakai '
-                      'untuk perencanaan.',
+            'high': 'Dengan tingkat akurasi tersebut, peta ini dapat digunakan sebagai acuan awal dalam perencanaan '
+                    'tingkat lanskap. Untuk pengambilan keputusan di tingkat tapak, hasilnya tetap perlu diverifikasi '
+                    'di lapangan.',
+            'medium': 'Dengan tingkat akurasi tersebut, peta ini sesuai untuk memperoleh gambaran umum dan '
+                      'mengidentifikasi area yang memerlukan perhatian. Kelas dengan akurasi rendah (Bagian 7) perlu '
+                      'diperiksa kembali sebelum digunakan dalam perencanaan.',
         }.get(fit['level_code'],
-              'Akurasi peta masih rendah, sehingga peta ini belum disarankan untuk pengambilan keputusan. Gunakan '
-              'sebagai bahan eksplorasi, lalu perbaiki data sampel dan parameter mengikuti rekomendasi di Bagian 8.'))
+              'Tingkat akurasi peta ini masih rendah sehingga belum disarankan sebagai dasar pengambilan keputusan. '
+              'Peta ini hanya sebaiknya digunakan sebagai bahan eksplorasi, kemudian data sampel dan parameter pemetaan '
+              'perlu diperbaiki sesuai rekomendasi pada Bagian 8.'))
         if fit['flags']:
-            self.p('<b>Hal yang perlu diperhatikan pada peta ini:</b>')
+            self.p('<b>Hal-hal yang perlu diperhatikan pada peta ini:</b>')
             self.bullets([E(f) for f in fit['flags']])
-        self.box('Alur laporan',
-                 'Laporan mengikuti urutan pembuatan peta di Luma: wilayah dan periode (Bagian 1) → citra satelit (2) '
-                 '→ kelas lahan (3) → data sampel (4) → model (5) → hasil peta (6) → akurasi (7) → kelayakan dan '
-                 'rekomendasi (8). Istilah teknis dijelaskan di Glosarium (Lampiran C).', 'pink')
+        self.box('Alur penyajian laporan',
+                 'Laporan ini disusun mengikuti urutan pembuatan peta di Luma, yaitu: wilayah kajian dan periode waktu '
+                 '(Bagian 1) → citra satelit (2) → kelas penggunaan dan tutupan lahan (3) → data sampel (4) → model '
+                 'klasifikasi (5) → hasil pemetaan (6) → akurasi (7) → kelayakan dan rekomendasi (8). Penjelasan '
+                 'istilah teknis tersedia pada Glosarium (Lampiran C).', 'pink')
         self.add(PageBreak())
 
     def area_and_period(self):
         a, pe = self.c['aoi'], self.c['period']
         self.h1('1. Wilayah dan Periode Pemetaan')
-        text = 'Wilayah pemetaan ditentukan dengan cara {}'.format(a['method_label'])
+        text = 'Wilayah pemetaan ditentukan dengan metode {}'.format(a['method_label'])
         if a['method'] == 'admin':
-            text += ', yaitu batas administrasi {} dari Badan Informasi Geospasial (BIG){}'.format(
+            text += ', yaitu berdasarkan batas administrasi {} yang bersumber dari Badan Informasi Geospasial (BIG){}'.format(
                 E(a['admin_name']), self.fn('Batas administrasi kabupaten/kota dari Badan Informasi Geospasial (BIG), '
                                             'disimpan sebagai aset Google Earth Engine.'))
         elif a['method'] == 'upload':
             text += ', menggunakan berkas {}'.format(E(a['file_name'])) if a['file_name'] else ''
         else:
-            text += ', dengan menggambar poligon langsung pada peta'
-        text += '. Luasnya sekitar {} hektare'.format(a['area_ha'])
+            text += ', dengan menggambar poligon secara langsung pada peta'
+        text += '. Luas wilayah tersebut sekitar {} hektare'.format(a['area_ha'])
         if a['admin_overlap']:
-            text += ' dan berada di {}'.format(E(a['admin_overlap']))
-        self.p(text + ', dengan titik tengah pada {}.'.format(a['centroid']))
-        self.p('Peta dibuat untuk periode {}: citra yang direkam antara {} digabungkan menjadi satu gambaran kondisi '
-               'lahan, sehingga perubahan di dalam rentang itu (misalnya panen atau pembukaan lahan) tidak terlihat '
-               'tersendiri. Pada resolusi {}, satu piksel mewakili sekitar {} ha; objek yang lebih kecil, seperti jalan '
-               'kecil atau rumah, akan tergabung dengan kelas di sekitarnya.'.format(
+            text += ' dan berlokasi di {}'.format(E(a['admin_overlap']))
+        self.p(text + ', dengan titik pusat pada koordinat {}.'.format(a['centroid']))
+        self.p('Peta dibuat untuk periode {}. Citra satelit yang direkam pada rentang {} digabungkan menjadi satu '
+               'gambaran kondisi lahan, sehingga perubahan yang terjadi di dalam rentang tersebut (misalnya panen atau '
+               'pembukaan lahan) tidak dapat dibedakan secara tersendiri. Pada resolusi spasial {}, satu piksel mewakili '
+               'area seluas sekitar {} ha. Objek yang berukuran lebih kecil dari piksel, seperti jalan kecil atau '
+               'bangunan rumah, akan tergabung ke dalam kelas lahan di sekitarnya.'.format(
                    E(pe['period_label']), pe['date_range'], a['resolution_label'], a['pixel_area_ha']))
-        self.figure('fig_aoi', 'Gambar 1. Wilayah pemetaan di atas peta dasar')
-        rows = [('Cara penentuan wilayah', a['method_label'])]
+        self.figure('fig_aoi', 'Gambar 1. Wilayah pemetaan pada peta dasar')
+        rows = [('Metode penentuan wilayah', a['method_label'])]
         if a['admin_overlap']:
             rows.append(('Wilayah administrasi', E(a['admin_overlap'])))
         rows += [('Perkiraan luas', '{} ha'.format(a['area_ha'])),
-                 ('Koordinat titik tengah', a['centroid']),
+                 ('Koordinat titik pusat', a['centroid']),
                  ('Resolusi spasial / sistem koordinat', '{} / {}'.format(a['resolution_label'], a['crs'])),
-                 ('Jangka waktu / periode', '{} / {}'.format(pe['interval_label'], E(pe['period_label']))),
+                 ('Jangka waktu / periode pemetaan', '{} / {}'.format(pe['interval_label'], E(pe['period_label']))),
                  ('Rentang tanggal citra', pe['date_range'])]
         self.kv_table(rows, 'Tabel 1. Informasi dasar pemetaan')
-        self.p('Penafian: batas wilayah mengikuti poligon yang dimasukkan pengguna dan belum tentu sama dengan batas '
-               'legal, konsesi, atau kelola resmi. Luas bersifat perkiraan.', 'note')
+        self.p('Penafian: batas wilayah mengikuti poligon yang ditentukan oleh pengguna dan belum tentu sama dengan '
+               'batas legal, batas konsesi, maupun batas kelola resmi. Luas wilayah bersifat perkiraan.', 'note')
 
     def imagery(self):
         pe, im, flags = self.c['period'], self.c['imagery'], self.c['flags']
@@ -511,20 +527,20 @@ class _Report:
                   'Citra Landsat dari U.S. Geological Survey (USGS), Landsat Collection 2, diakses melalui Google '
                   'Earth Engine (Gorelick dkk., 2017).')
         self.h1('2. Citra Satelit yang Digunakan')
-        self.p('Peta dibuat dari citra {}{}. Luma mencari semua citra pada {} dengan tutupan awan paling banyak {}%, '
-               'menghapus piksel berawan, lalu menggabungkan sisanya menjadi satu citra komposit yang hampir bebas '
-               'awan{}. Sebanyak {} citra memenuhi syarat, dengan rata-rata tutupan awan {}% (terendah {}%, tertinggi '
-               '{}%).'.format(E(im['sensor']), self.fn(source), pe['date_range'], im['cloud_max_pct'],
+        self.p('Peta dibuat dari citra {}{}. Luma menyeleksi seluruh citra pada rentang {} dengan tutupan awan maksimum '
+               '{}%, menghapus piksel berawan, kemudian menggabungkan citra yang tersisa menjadi satu citra komposit yang '
+               'hampir bebas awan{}. Sebanyak {} citra memenuhi kriteria tersebut, dengan rata-rata tutupan awan {}% '
+               '(terendah {}%, tertinggi {}%).'.format(E(im['sensor']), self.fn(source), pe['date_range'], im['cloud_max_pct'],
                               self.fn('Penyusunan komposit bebas awan mengikuti Modul 1 Luma Geospatial Engine '
                                       '(Luma Development Reference).'),
                               im['scene_count'], im['cloud_mean'], im['cloud_min'], im['cloud_max']))
         if flags['high_cloud'] or flags['few_scenes']:
             self.box('Perhatian: kualitas citra',
-                     ('Jumlah citra sedikit, sehingga celah akibat awan tidak selalu tertutup citra lain. '
-                      if flags['few_scenes'] else '')
-                     + ('Tutupan awan relatif tinggi. ' if flags['high_cloud'] else '')
-                     + 'Area yang sering tertutup awan atau bayangannya dapat berisi data kosong atau nilai kurang '
-                       'akurat dan berisiko salah diklasifikasikan.', 'orange')
+                     ('Jumlah citra yang tersedia terbatas sehingga celah akibat awan tidak selalu dapat ditutup oleh '
+                      'citra lain. ' if flags['few_scenes'] else '')
+                     + ('Tutupan awan tergolong tinggi. ' if flags['high_cloud'] else '')
+                     + 'Area yang sering tertutup awan atau bayangan awan dapat berisi data kosong atau nilai yang kurang '
+                       'akurat sehingga berisiko salah diklasifikasikan.', 'orange')
         self.table('Tabel 2. Citra satelit yang digabungkan',
                    ['No.', 'ID citra', 'Tanggal perekaman', 'Tile' if sentinel else 'Path/Row', 'Awan (%)'],
                    [[s['no'], E(s['scene_id']), s['date'], E(s['path_row']), s['cloud_pct']] for s in im['scenes']],
@@ -537,17 +553,18 @@ class _Report:
         cl = self.c['classif']
         self.h1('3. Skema Klasifikasi')
         if cl['scheme'] == 'default':
-            self.p('Peta ini memakai skema bawaan Epistem, yang diturunkan dari 17 kelas LULC RESTORE+ untuk '
-                   'Indonesia{}. Pengguna memilih {} kelas. Karena definisinya baku, hasil peta mudah dibandingkan '
-                   'dengan peta lain yang memakai skema sama.'.format(
-                       self.fn('Skema 17 kelas LULC RESTORE+ untuk Indonesia, dasar skema bawaan Epistem.'),
+            self.p('Peta ini menggunakan skema bawaan Epistem, yang diadaptasi dari 17 kelas penggunaan dan tutupan '
+                   'lahan (LULC) RESTORE+ untuk Indonesia{}. Pengguna memilih {} kelas dari skema tersebut. Karena '
+                   'definisi kelasnya baku, hasil pemetaan ini dapat dibandingkan dengan peta lain yang menggunakan '
+                   'skema yang sama.'.format(
+                       self.fn('Skema 17 kelas LULC RESTORE+ untuk Indonesia, yang menjadi dasar skema bawaan Epistem.'),
                        cl['n_classes']))
         else:
-            self.p('Pengguna menyusun skema klasifikasi sendiri yang terdiri atas {} kelas{}. Definisi kelas mengikuti '
-                   'pemahaman pengguna; pastikan arti setiap kelas sama sebelum membandingkan peta ini dengan peta '
-                   'lain. Lahan yang tidak cocok dengan kelas mana pun tetap akan masuk ke kelas yang paling '
-                   'mirip.'.format(cl['n_classes'],
-                                   ' (berkas {})'.format(E(cl['file_name'])) if cl['file_name'] else ''))
+            self.p('Pengguna menyusun skema klasifikasi sendiri yang terdiri atas {} kelas{}. Definisi setiap kelas '
+                   'mengikuti penafsiran pengguna sehingga makna kelas perlu diselaraskan terlebih dahulu sebelum peta '
+                   'ini dibandingkan dengan peta lain. Area yang tidak sesuai dengan definisi kelas mana pun tetap '
+                   'diklasifikasikan ke dalam kelas yang paling menyerupai.'.format(
+                       cl['n_classes'], ' (berkas {})'.format(E(cl['file_name'])) if cl['file_name'] else ''))
         self.table('Tabel 3. Kelas penggunaan dan tutupan lahan', ['ID', 'Kelas', 'Warna', 'Kode hex', 'Keterangan'],
                    [[k['id'], E(k['name']), '', '#' + k['hex'], E(k['description'])] for k in cl['classes']],
                    [12, 62, 16, 22, 58], swatch=(2, [k['hex'] for k in cl['classes']]))
@@ -556,17 +573,19 @@ class _Report:
         c = self.c
         sa, cl, sep, flags = c['sample'], c['classif'], c['separability'], c['flags']
         self.h1('4. Data Sampel')
-        self.p('Data sampel adalah lokasi yang kelas lahannya sudah diketahui. Dari lokasi ini model belajar mengenali '
-               'tampilan setiap kelas di citra, lalu menerapkannya ke seluruh wilayah; karena itu mutu peta sangat '
-               'bergantung pada jumlah, sebaran, dan ketepatan sampel.')
+        self.p('Data sampel adalah lokasi yang kelas penggunaan atau tutupan lahannya telah diketahui. Berdasarkan data '
+               'ini, model mempelajari karakteristik tampilan setiap kelas pada citra, kemudian menerapkannya pada '
+               'seluruh wilayah kajian. Oleh karena itu, mutu peta sangat bergantung pada jumlah, sebaran, dan '
+               'ketepatan pelabelan sampel.')
         if sa['source'] == 'default':
-            self.p('Peta ini menggunakan data referensi Epistem ({}) yang sudah divalidasi, sehingga pengguna tidak '
-                   'menambahkan sampel sendiri. Tersedia {} sampel untuk {} kelas di wilayah ini.'.format(
+            self.p('Peta ini menggunakan data referensi Epistem ({}) yang telah divalidasi, sehingga pengguna tidak perlu '
+                   'menambahkan sampel sendiri. Tersedia {} sampel untuk {} kelas di wilayah kajian ini.'.format(
                        E(sa['ref_dataset_label']), sa['total_samples'], cl['n_classes']))
         else:
-            self.p('Data sampel {}{}: {} sampel untuk {} kelas, menghasilkan {} piksel valid.'.format(
-                sa['source_label'], ' (berkas {})'.format(E(sa['file_name'])) if sa['file_name'] else '',
-                sa['total_samples'], cl['n_classes'], sa['total_pixels']))
+            self.p('Data sampel bersumber dari {}{}, yaitu sebanyak {} sampel untuk {} kelas, yang menghasilkan {} piksel '
+                   'valid.'.format(
+                       sa['source_label'], ' (berkas {})'.format(E(sa['file_name'])) if sa['file_name'] else '',
+                       sa['total_samples'], cl['n_classes'], sa['total_pixels']))
         self.figure('fig_samples', 'Gambar 3. Sebaran data sampel')
         self.table('Tabel 4. Data sampel per kelas', ['ID', 'Kelas', 'Warna', 'Jumlah sampel', 'Piksel valid'],
                    [[k['id'], E(k['name']), '', k['n_samples'], k['n_pixels']] for k in sa['per_class']],
@@ -574,10 +593,11 @@ class _Report:
         if not sep:
             return
         self.h2('4.1 Kualitas data sampel')
-        self.p('Luma memeriksa apakah setiap pasangan kelas punya karakteristik pantulan cahaya (spektral) yang cukup '
-               'berbeda di citra, diukur dengan Transformed Divergence (TD){} bernilai 0–2: semakin mendekati 2, '
-               'semakin mudah dua kelas dibedakan. Dari {} pasangan kelas, {} terpisah baik, {} lemah, dan {} buruk '
-               '(rata-rata TD {}, kategori {}). Pasangan yang paling sulit dibedakan ditunjukkan pada Tabel 5.'.format(
+        self.p('Luma memeriksa apakah setiap pasangan kelas memiliki karakteristik spektral yang cukup berbeda pada '
+               'citra satelit. Pemeriksaan ini menggunakan ukuran Transformed Divergence (TD){} dengan nilai 0–2. '
+               'Semakin mendekati 2, semakin mudah kedua kelas dibedakan. Dari {} pasangan kelas, sebanyak {} pasangan '
+               'tergolong terpisah baik, {} pasangan lemah, dan {} pasangan buruk, dengan rata-rata TD sebesar {} '
+               '(kategori {}). Pasangan kelas yang paling sulit dibedakan disajikan pada Tabel 5.'.format(
                    self.fn('Swain &amp; Davis (1978); dihitung dari statistik spektral piksel pada citra komposit '
                            '(Modul 4 Luma Geospatial Engine).'),
                    sep['n_pairs'], sep['n_good'], sep['n_weak'], sep['n_poor'], sep['mean_td'], sep['category_label']))
@@ -585,35 +605,38 @@ class _Report:
                    [[E(x['a']), E(x['b']), x['td'], x['label']] for x in sep['hardest_pairs']],
                    [62, 62, 22, 24], right=(2,))
         if flags['low_pixels']:
-            self.box('Perhatian: piksel sampel sangat sedikit',
-                     'Kelas berikut memiliki piksel valid sangat sedikit: {}. Nilai keterpisahan yang tinggi pada '
-                     'sampel sekecil ini belum tentu mencerminkan kondisi lapangan, dan kelas-kelas ini cenderung '
-                     'berakurasi rendah (Bagian 7).'.format(E(sep['low_pixel_classes'])), 'orange')
+            self.box('Perhatian: Jumlah piksel sampel sangat sedikit',
+                     'Kelas berikut memiliki jumlah piksel valid sangat sedikit: {}. Nilai keterpisahan yang tinggi pada '
+                     'sampel sekecil ini belum tentu mencerminkan kondisi lapangan, dan kelas-kelas tersebut cenderung '
+                     'memiliki akurasi rendah (Bagian 7).'.format(E(sep['low_pixel_classes'])), 'orange')
 
     def method(self):
         pa = self.c['params']
         self.h1('5. Cara Peta Dibuat')
         if pa['locked']:
-            self.p('Karena memakai skema dan sampel bawaan, parameter berikut ditetapkan sistem Luma dan dicatat agar '
-                   'peta dapat ditelusuri.')
-        self.p('Selain kanal spektral citra, model diberi data tambahan (prediktor) yang membantu membedakan kelas, '
-               'seperti indeks vegetasi, indeks air, dan bentuk permukaan bumi{}. Klasifikasi dilakukan dengan Random '
-               'Forest{}: {} pohon keputusan masing-masing belajar dari sebagian data sampel, menebak kelas setiap '
-               'piksel, dan kelas dengan suara terbanyak menjadi hasil akhir. Sebelum pelatihan, sampel dibagi acak '
-               'per kelas: {}% untuk melatih model dan {}% untuk menguji akurasinya (Bagian 7.1).'.format(
-                   self.fn('Indeks spektral mengikuti katalog Awesome Spectral Indices (Montero dkk., 2023); topografi '
-                           'dari model elevasi digital (NASADEM bawaan, atau Copernicus GLO-30 / ALOS AW3D30).'),
-                   self.fn('Breiman (2001); diimplementasikan dengan ee.Classifier.smileRandomForest di Google Earth '
-                           'Engine.'),
+            self.p('Karena menggunakan skema klasifikasi dan data sampel bawaan, parameter berikut ditetapkan oleh sistem '
+                   'Luma dan dicatat agar peta dapat ditelusuri.')
+        self.p('Selain kanal spektral citra satelit, model menggunakan data tambahan (prediktor) yang membantu membedakan '
+               'kelas, seperti indeks vegetasi, indeks air, dan topografi permukaan bumi{}. Klasifikasi dilakukan dengan '
+               'algoritma Random Forest{}. Algoritma ini membangun {} pohon keputusan yang masing-masing dilatih '
+               'menggunakan sebagian data sampel dan memprediksi kelas setiap piksel. Kelas dengan suara terbanyak '
+               'menjadi hasil akhir klasifikasi. Sebelum pelatihan, data sampel dibagi secara acak pada setiap kelas: '
+               '{}% digunakan untuk melatih model dan {}% untuk menguji akurasinya (Bagian 7.1).'.format(
+                   self.fn('Indeks spektral mengikuti katalog Awesome Spectral Indices (Montero dkk., 2023); data '
+                           'topografi berasal dari model elevasi digital (NASADEM bawaan, atau Copernicus GLO-30 / ALOS '
+                           'AW3D30).'),
+                   self.fn('Breiman (2001); diimplementasikan menggunakan ee.Classifier.smileRandomForest di Google '
+                           'Earth Engine.'),
                    pa['n_trees'], pa['train_pct'], pa['val_pct']))
         self.table('Tabel 6. Prediktor yang digunakan', ['Prediktor', 'Nama lengkap', 'Membantu mengenali', 'Sumber'],
                    [[E(x['code']), E(x['name']), E(x['measures']), E(x['source'])] for x in pa['predictors']],
                    [25, 60, 53, 32])
         self.kv_table([
             ('Metode', 'Random Forest (smileRandomForest, Google Earth Engine)'),
-            ('Pohon keputusan / populasi daun minimum', '{} / {}'.format(pa['n_trees'], pa['min_leaf'])),
-            ('Pembagian data latih / uji', '{}% / {}% (acak berstrata per kelas)'.format(pa['train_pct'], pa['val_pct'])),
-        ], 'Tabel 7. Parameter model', label_mm=72)
+            ('Jumlah pohon keputusan / populasi daun minimum', '{} / {}'.format(pa['n_trees'], pa['min_leaf'])),
+            ('Pembagian data latih / uji',
+             '{}% / {}% (acak berstrata pada setiap kelas)'.format(pa['train_pct'], pa['val_pct'])),
+        ], 'Tabel 7. Parameter model', label_mm=80)
 
     def result(self):
         c = self.c
@@ -623,32 +646,35 @@ class _Report:
         self.figure('fig_map', 'Gambar 4. Peta penggunaan dan tutupan lahan {}, {}'.format(
             E(a['display_name']), E(pe['period_label'])))
         self.h2('6.1 Komposisi tutupan lahan')
-        text = '{} mendominasi wilayah dengan luas sekitar {} ha ({}%), diikuti {} ({} ha; {}%)'.format(
+        text = '{} mendominasi wilayah kajian dengan luas sekitar {} ha ({}%), diikuti oleh {} ({} ha; {}%)'.format(
             E(top[0]['name']), top[0]['area_ha'], top[0]['pct'], E(top[1]['name']), top[1]['area_ha'], top[1]['pct'])
         if len(top) > 2:
             text += ' dan {} ({} ha; {}%)'.format(E(top[2]['name']), top[2]['area_ha'], top[2]['pct'])
-        text += '. Tiga kelas ini mencakup {}% wilayah.'.format(res['top3_pct'])
+        text += '. Ketiga kelas ini mencakup {}% dari total wilayah.'.format(res['top3_pct'])
         if res['has_veg_split']:
-            text += ' Kelas bervegetasi mencakup {}% dan non-vegetasi {}%.'.format(res['veg_pct'], res['nonveg_pct'])
+            text += ' Kelas bervegetasi mencakup {}% wilayah dan kelas non-vegetasi {}%.'.format(res['veg_pct'],
+                                                                                                 res['nonveg_pct'])
         if res['small_classes']:
-            text += (' Kelas yang menempati kurang dari 1% ({}) lebih rentan salah klasifikasi, sehingga luasnya perlu '
-                     'ditafsirkan hati-hati.'.format(E(res['small_classes'])))
+            text += (' Kelas dengan proporsi luas kurang dari 1% ({}) lebih rentan mengalami kesalahan klasifikasi '
+                     'sehingga luasnya perlu ditafsirkan dengan hati-hati.'.format(E(res['small_classes'])))
         self.p(text)
         rows = [[k['rank'], E(k['name']), '', k['area_ha'], k['pct']] for k in res['composition']]
         hexes = [k['hex'] for k in res['composition']] + [None]
         rows.append(['', 'Total terklasifikasi', '', res['total_ha'], '100'])
         if res['nodata_ha']:
-            rows.append(['', 'Tidak terklasifikasi (tanpa data, mis. awan)', '', res['nodata_ha'], '–'])
+            rows.append(['', 'Tidak terklasifikasi (tanpa data, misalnya akibat awan)', '', res['nodata_ha'], '–'])
             hexes.append(None)
         self.table('Tabel 8. Luas dan proporsi setiap kelas', ['#', 'Kelas', 'Warna', 'Luas (ha)', 'Proporsi (%)'],
                    rows, [12, 86, 16, 28, 28], right=(3, 4), swatch=(2, hexes))
         if res['nodata_ha']:
-            self.p('Proporsi dihitung terhadap luas terklasifikasi. Sekitar {} ha ({}% wilayah) tidak terklasifikasi '
-                   'karena tidak memiliki data citra valid.'.format(res['nodata_ha'], res['nodata_pct']), 'note')
+            self.p('Proporsi dihitung terhadap total luas area terklasifikasi. Area seluas sekitar {} ha ({}% dari '
+                   'wilayah kajian) tidak terklasifikasi karena tidak memiliki data citra yang valid.'.format(
+                       res['nodata_ha'], res['nodata_pct']), 'note')
         self.figure('fig_composition', 'Gambar 5. Proporsi luas setiap kelas')
-        self.p('Catatan: luas dihitung dari jumlah piksel peta dan bersifat perkiraan, karena peta mengandung kesalahan '
-               'klasifikasi. Untuk pelaporan yang menuntut ketelitian tinggi (mis. emisi atau klaim karbon), estimasi '
-               'ulang luas dengan metode berbasis sampel referensi (Olofsson dkk., 2014).', 'note')
+        self.p('Catatan: Luas dihitung dari jumlah piksel pada peta dan bersifat perkiraan karena peta mengandung '
+               'kesalahan klasifikasi. Untuk pelaporan yang menuntut ketelitian tinggi (misalnya emisi atau klaim '
+               'karbon), luas sebaiknya diestimasi ulang dengan metode berbasis sampel referensi (Olofsson dkk., '
+               '2014).', 'note')
 
     @staticmethod
     def _confusions(items, unit=''):
@@ -659,58 +685,65 @@ class _Report:
         c = self.c
         pa, ma, th, flags = c['params'], c['model_acc'], c['thematic'], c['flags']
         self.h1('7. Seberapa Akurat Peta Ini?')
-        self.p('Setiap peta hasil klasifikasi citra mengandung kesalahan. Luma menyediakan dua jenis pengujian: akurasi '
-               'model memakai {}% sampel yang disisihkan sebelum pelatihan dan cenderung optimis bila sampel sedikit; '
-               'akurasi tematik memakai data validasi independen dari pengguna dan lebih mencerminkan kesesuaian peta '
-               'dengan kondisi lapangan.'.format(pa['val_pct']))
+        self.p('Setiap peta hasil klasifikasi citra satelit mengandung kesalahan. Luma menyediakan dua jenis pengujian. '
+               'Pertama, akurasi model, yang menggunakan {}% data sampel yang disisihkan sebelum pelatihan dan cenderung '
+               'terlalu optimistis apabila jumlah sampel sedikit. Kedua, akurasi tematik, yang menggunakan data validasi '
+               'independen dari pengguna dan lebih mencerminkan kesesuaian peta dengan kondisi lapangan.'.format(
+                   pa['val_pct']))
         self.box('Cara membaca angka akurasi',
-                 '<b>Akurasi keseluruhan (OA):</b> persentase lokasi uji yang kelasnya benar. <b>Kappa:</b> kesesuaian '
-                 'setelah dikurangi peluang benar secara kebetulan (0 = setara tebakan acak, mendekati 1 = sangat '
-                 'baik){}.<br/><b>PA (producer\'s accuracy):</b> seberapa sering kelas X di lapangan terpetakan sebagai '
-                 'X. <b>UA (user\'s accuracy):</b> seberapa sering piksel X di peta memang X. <b>F1 dan G-mean</b> '
-                 'merangkum keduanya.<br/><b>Kategori:</b> tinggi bila OA ≥ 85%, sedang 70–85%, rendah di bawah '
+                 '<b>Akurasi keseluruhan (overall accuracy, OA)</b> adalah persentase lokasi uji yang kelasnya '
+                 'diklasifikasikan dengan benar.<br/>'
+                 '<b>Koefisien Kappa</b> menyatakan tingkat kesesuaian setelah memperhitungkan peluang benar secara '
+                 'kebetulan (0 = setara klasifikasi acak, mendekati 1 = sangat baik){}.<br/>'
+                 '<b>Akurasi produsen (producer’s accuracy, PA)</b> menunjukkan seberapa sering kelas X di lapangan '
+                 'terpetakan sebagai kelas X.<br/>'
+                 '<b>Akurasi pengguna (user’s accuracy, UA)</b> menunjukkan seberapa sering piksel kelas X pada peta '
+                 'benar-benar merupakan kelas X di lapangan.<br/>'
+                 '<b>Skor F1 dan G-mean</b> merangkum kedua ukuran tersebut.<br/>'
+                 '<b>Kategori akurasi:</b> tinggi apabila OA ≥ 85%, sedang apabila OA 70–85%, rendah apabila OA di bawah '
                  '70%.{}'.format(self.fn('Cohen (1960); interpretasi mengacu pada Landis &amp; Koch (1977).'),
                                  self.fn('Ambang 85% mengacu pada Anderson dkk. (1976). Ambang dapat disesuaikan '
                                          'dengan kebutuhan program.')), 'pink')
         self.h2('7.1 Akurasi model')
         self.cards([('Akurasi keseluruhan', '{}%'.format(ma['oa']), 'Kategori {}'.format(ma['level_label'])),
-                    ('Koefisien kappa', ma['kappa'], ''), ('Rata-rata skor F1', ma['f1'], ''),
+                    ('Koefisien Kappa', ma['kappa'], ''), ('Rata-rata skor F1', ma['f1'], ''),
                     ('G-mean', ma['gmean'], '')])
-        text = 'Model diuji dengan {} sampel yang tidak dipakai saat pelatihan: {}% terklasifikasi benar, dengan kappa {}.'.format(
-            ma['n_val_samples'], ma['oa'], ma['kappa'])
+        text = ('Model diuji menggunakan {} sampel yang tidak digunakan pada tahap pelatihan. Hasilnya, {}% sampel '
+                'terklasifikasi dengan benar, dengan koefisien Kappa sebesar {}.'.format(
+                    ma['n_val_samples'], ma['oa'], ma['kappa']))
         if ma['confusions']:
-            text += ' Kesalahan tersering: {}.'.format(self._confusions(ma['confusions']))
+            text += ' Kesalahan yang paling sering terjadi: {}.'.format(self._confusions(ma['confusions']))
         self.p(text)
         if flags['small_val']:
-            self.box('Perhatian: sampel uji terlalu sedikit',
-                     'Hanya {} sampel uji, sehingga beberapa kelas diuji dengan satu sampel atau tidak sama sekali. '
-                     'Satu kesalahan dapat mengubah akurasi secara drastis; angka ini belum stabil dan belum dapat '
-                     'dijadikan ukuran mutu peta.'.format(ma['n_val_samples']), 'orange')
+            self.box('Perhatian: Jumlah sampel uji terlalu sedikit',
+                     'Hanya tersedia {} sampel uji sehingga beberapa kelas diuji dengan satu sampel atau tidak diuji sama '
+                     'sekali. Satu kesalahan saja dapat mengubah akurasi secara drastis. Angka akurasi ini belum stabil '
+                     'dan belum dapat dijadikan ukuran mutu peta.'.format(ma['n_val_samples']), 'orange')
         self.table('Tabel 9a. Akurasi model per kelas', ['Kelas', 'Sampel uji', 'PA (%)', 'UA (%)', 'F1'],
                    [[E(k['name']), k['n'], k['pa'], k['ua'], k['f1']] for k in ma['classes']],
                    [78, 23, 23, 23, 23], right=(1, 2, 3, 4))
         self.figure('fig_cm_model', 'Gambar 6. Matriks kesalahan akurasi model (baris: kelas sebenarnya, kolom: '
-                                    'kelas prediksi)')
+                                    'kelas hasil prediksi)')
         self.h2('7.2 Akurasi tematik peta')
         if not th['done']:
             self.box('Akurasi tematik belum diuji',
-                     'Kesesuaian peta dengan kondisi lapangan belum diketahui, dan akurasi model di Bagian 7.1 belum '
-                     'cukup untuk menggantikannya. Kumpulkan titik validasi di lapangan atau dari citra resolusi '
-                     'tinggi yang tidak dipakai sebagai sampel, lalu unggah di langkah Akurasi Tematik pada Luma.',
-                     'orange')
+                     'Kesesuaian peta dengan kondisi lapangan belum diketahui, dan akurasi model pada Bagian 7.1 belum '
+                     'cukup untuk menggantikannya. Titik validasi sebaiknya dikumpulkan melalui survei lapangan atau dari '
+                     'citra resolusi tinggi yang tidak digunakan sebagai sampel, kemudian diunggah pada tahap Akurasi '
+                     'Tematik di Luma.', 'orange')
             return
-        text = ('Akurasi tematik diuji dengan {} titik validasi independen{}. Sebanyak {} titik sesuai dan {} tidak '
-                'sesuai, sehingga akurasi keseluruhan {}% (kategori {}, kappa {}). Selang kepercayaan 95% sebesar {} '
-                'berarti akurasi sebenarnya kemungkinan besar berada di rentang tersebut.'.format(
+        text = ('Akurasi tematik diuji menggunakan {} titik validasi independen{}. Sebanyak {} titik sesuai dan {} tidak '
+                'sesuai, sehingga akurasi keseluruhan mencapai {}% (kategori {}, koefisien Kappa {}). Selang kepercayaan '
+                '95% sebesar {} berarti akurasi sebenarnya kemungkinan besar berada dalam rentang tersebut.'.format(
                     th['n_points'], self.fn('Mengikuti kerangka Olofsson dkk. (2014) dan Congalton (1991); selang '
                                             'kepercayaan dengan pendekatan normal.'),
                     th['n_correct'], th['n_wrong'], th['oa'], th['level_label'], th['kappa'], th['ci']))
         if th['confusions']:
-            text += ' Kesalahan tersering: {}.'.format(self._confusions(th['confusions'], ' titik'))
+            text += ' Kesalahan yang paling sering terjadi: {}.'.format(self._confusions(th['confusions'], ' titik'))
         self.p(text)
-        self.cards([('Akurasi keseluruhan', '{}%'.format(th['oa']), 'SK 95%: {}'.format(th['ci'])),
-                    ('Koefisien kappa', th['kappa'], ''),
-                    ('Titik benar / salah', '{} / {}'.format(th['n_correct'], th['n_wrong']),
+        self.cards([('Akurasi keseluruhan', '{}%'.format(th['oa']), 'Selang kepercayaan 95%: {}'.format(th['ci'])),
+                    ('Koefisien Kappa', th['kappa'], ''),
+                    ('Titik sesuai / tidak sesuai', '{} / {}'.format(th['n_correct'], th['n_wrong']),
                      'dari {} titik'.format(th['n_points'])),
                     ('Tingkat kesalahan', '{}%'.format(th['error_rate']), '')])
         self.table('Tabel 9b. Akurasi tematik per kelas', ['Kelas', 'Titik validasi', 'PA (%)', 'UA (%)', 'F1'],
@@ -718,41 +751,42 @@ class _Report:
                    [78, 23, 23, 23, 23], right=(1, 2, 3, 4))
         self.figure('fig_cm_thematic', 'Gambar 7. Matriks kesalahan akurasi tematik')
         self.figure('fig_val_points', 'Gambar 8. Sebaran titik validasi: hijau = sesuai, merah = tidak sesuai')
-        self.p('Penafian: hasil pengujian hanya sebaik data validasinya. Data validasi harus terpisah dari data sampel, '
-               'tersebar mewakili seluruh wilayah dan kelas, serta diperiksa ketepatannya.', 'note')
+        self.p('Penafian: Hasil pengujian hanya sebaik data validasi yang digunakan. Data validasi harus terpisah dari '
+               'data sampel, tersebar mewakili seluruh wilayah dan kelas, serta telah diperiksa ketepatannya.', 'note')
 
     def interpretation(self):
         fit = self.c['fitness']
         self.h1('8. Interpretasi dan Rekomendasi')
-        self.h2('8.1 Untuk apa peta ini layak dipakai?')
-        self.p('Berdasarkan akurasi dan kondisi data, tingkat keyakinan peta ini adalah {}. Tabel berikut memberi '
-               'panduan umum kesesuaiannya.'.format(fit['level_label']))
+        self.h2('8.1 Kesesuaian penggunaan peta')
+        self.p('Berdasarkan akurasi dan kondisi data, tingkat keandalan peta ini tergolong {}. Tabel 10 memberikan '
+               'panduan umum mengenai kesesuaian penggunaan peta.'.format(fit['level_label']))
         self.table('Tabel 10. Kesesuaian penggunaan peta', ['Keperluan', 'Kesesuaian', 'Catatan'],
                    [[E(u['use']), E(u['status']), E(u['note'])] for u in fit['uses']], [63, 32, 75])
         self.h2('8.2 Keterbatasan')
-        self.p('Selain hal khusus pada Ringkasan, keterbatasan berikut berlaku untuk semua peta Luma: peta '
-               'menggambarkan kondisi rata-rata selama periode citra; objek yang lebih kecil dari piksel dan piksel di '
-               'perbatasan kelas bisa tercampur; kelas yang mirip di citra (misalnya beberapa jenis kebun dan hutan '
-               'sekunder) mudah tertukar; dan akurasi sangat bergantung pada mutu, jumlah, dan sebaran data sampel.')
+        self.p('Selain hal-hal khusus yang disebutkan pada Ringkasan, keterbatasan berikut berlaku untuk seluruh peta '
+               'yang dihasilkan Luma. Pertama, peta menggambarkan kondisi rata-rata selama periode citra. Kedua, objek '
+               'yang berukuran lebih kecil dari piksel serta piksel di perbatasan antarkelas dapat tercampur. Ketiga, '
+               'kelas yang tampak mirip pada citra (misalnya beberapa jenis kebun dan hutan sekunder) mudah tertukar. '
+               'Keempat, akurasi sangat bergantung pada mutu, jumlah, dan sebaran data sampel.')
         self.h2('8.3 Langkah berikutnya')
         self.bullets([E(x) for x in fit['recommendations']], numbered=True)
 
     def disclaimer(self):
         self.h1('9. Penafian')
-        self.p('Laporan dan peta ini dihasilkan otomatis oleh Luma (inisiatif Epistem) dari masukan pengguna, yang '
-               'kebenarannya tidak diverifikasi oleh konsorsium Epistem. Dengan menggunakan laporan ini, pembaca '
-               'memahami bahwa:')
+        self.p('Laporan dan peta ini dihasilkan secara otomatis oleh Luma (inisiatif Epistem) berdasarkan masukan '
+               'pengguna, yang kebenarannya tidak diverifikasi oleh konsorsium Epistem. Dengan menggunakan laporan ini, '
+               'pembaca memahami bahwa:')
         self.bullets([
-            'Peta adalah hasil pemodelan statistik dan memiliki ketidakpastian; akurasi yang dilaporkan berlaku untuk '
-            'data uji yang digunakan, bukan jaminan ketepatan di setiap lokasi.',
+            'Peta merupakan hasil pemodelan statistik dan mengandung ketidakpastian. Akurasi yang dilaporkan hanya '
+            'berlaku untuk data uji yang digunakan dan bukan jaminan ketepatan pada setiap lokasi.',
             'Laporan ini bukan peta resmi, tidak menggantikan data instansi pemerintah yang berwenang, dan batas '
             'wilayahnya tidak memiliki kekuatan hukum.',
-            'Jangan mengandalkan dokumen ini sebagai satu-satunya dasar keputusan hukum, perizinan, sengketa lahan, '
-            'keuangan, sertifikasi, atau klaim karbon. Verifikasi dengan data lapangan, sumber resmi, dan penilaian '
-            'ahli.',
-            'Data pihak ketiga (citra satelit, model elevasi, batas administrasi) tunduk pada lisensi penyedianya. '
-            'Laporan disediakan "sebagaimana adanya"; konsorsium Epistem dan mitranya tidak bertanggung jawab atas '
-            'kerugian akibat penggunaannya.',
+            'Laporan ini tidak boleh dijadikan satu-satunya dasar pengambilan keputusan hukum, perizinan, penyelesaian '
+            'sengketa lahan, keuangan, sertifikasi, maupun klaim karbon. Hasilnya perlu diverifikasi dengan data '
+            'lapangan, sumber resmi, dan penilaian ahli.',
+            'Data pihak ketiga (citra satelit, model elevasi, dan batas administrasi) tunduk pada lisensi penyedianya. '
+            'Laporan ini disediakan "sebagaimana adanya", dan konsorsium Epistem beserta mitranya tidak bertanggung '
+            'jawab atas kerugian yang timbul akibat penggunaannya.',
         ], numbered=True)
 
     def appendix(self):
@@ -771,11 +805,11 @@ class _Report:
             ('ID Proyek / ID Sesi', '{} / {}'.format(E(r['project_id']), E(r['session_id']))),
             ('Waktu pembuatan peta', r['generated_at']),
             ('Versi Luma / Geospatial Engine', '{} / {}'.format(E(r['luma_version']), E(r['ge_version']))),
-            ('Wilayah', '{} · {} · {} ha · {} · {}'.format(a['method_label'], E(a['display_name']), a['area_ha'],
-                                                         a['crs'], a['resolution_label'])),
-            ('Citra', '{} · {} · awan maks. {}% · {} citra'.format(pe['date_range'], E(im['sensor']),
-                                                                 im['cloud_max_pct'], im['scene_count'])),
-            ('Skema / sampel', '{} ({} kelas) · {} sampel{}'.format(
+            ('Wilayah kajian', '{} · {} · {} ha · {} · {}'.format(a['method_label'], E(a['display_name']), a['area_ha'],
+                                                                a['crs'], a['resolution_label'])),
+            ('Citra satelit', '{} · {} · awan maks. {}% · {} citra'.format(pe['date_range'], E(im['sensor']),
+                                                                         im['cloud_max_pct'], im['scene_count'])),
+            ('Skema klasifikasi / data sampel', '{} ({} kelas) · {} sampel{}'.format(
                 cl['scheme_label'], cl['n_classes'], sa['total_samples'],
                 ' · ' + E(sa['ref_dataset_label']) if sa['ref_dataset_label'] else '')),
             ('Prediktor / model', '{} · RF {} pohon, daun min. {}, latih/uji {}/{}'.format(
@@ -784,8 +818,8 @@ class _Report:
             ('Tautan peta', E(r['map_url'])),
         ])
         self.h2('B. Cara mengutip')
-        self.box('', '{} ({}). {}: Peta Penggunaan dan Tutupan Lahan {}, {}. Dibuat dengan Luma {}, Epistem. ID Sesi '
-                     '{}.'.format(E(r['prepared_by']), r['issued_year'], E(r['map_name']), E(a['display_name']),
+        self.box('', '{} ({}). {}: Peta Penggunaan dan Tutupan Lahan {}, {}. Dibuat menggunakan Luma versi {}, Epistem. '
+                     'ID Sesi {}.'.format(E(r['prepared_by']), r['issued_year'], E(r['map_name']), E(a['display_name']),
                                   E(pe['period_label']), E(r['luma_version']), E(r['session_id'])), 'pink')
         self.h2('C. Glosarium')
         self.table(None, ['Istilah', 'Arti'], [list(row) for row in GLOSSARY], [50, 120])

@@ -6,7 +6,6 @@ from flask import Response, stream_with_context
 from flask_login import current_user
 from flask_cors import cross_origin
 
-import base64
 import os
 import uuid
 import json
@@ -22,6 +21,7 @@ from application.logic.luma import image_mosaic, lulc_classes, training_data, te
 from application.logic.luma import composite as composite_logic
 from application.logic.luma import predictor_optimizer
 from application.logic.luma.gcs_export import write_author_metadata
+from application.logic.luma.report import queue_message as report_queue_message
 from application.logic.luma.report import store as report_store
 from application.logic.geos import gee_utils
 
@@ -31,6 +31,7 @@ from application.utils.common import get_date, set_attr, get_default_list_param
 from application.utils.common import app_exception_handler, success_handler
 from application.utils.common import check_file, save_uploaded_file, remove_tree_file, upload_folder, process_zip
 from application.utils.common import get_json
+from application.utils.pubsub import publish
 
 
 @luma_apis_blueprint.route('/image-mosaic', methods=['GET'])
@@ -680,11 +681,11 @@ def share_map():
     return make_response(jsonify(success_handler({'message': 'email sent'})), 200)
 
 
-@luma_apis_blueprint.route('/report', methods=['POST'])
+@luma_apis_blueprint.route('/report-request', methods=['POST'])
 @cross_origin()
-def report():
-    g_var.__api_name__ = 'report'
-    g_var.__api_description__ = 'build the map report for download'
+def report_request():
+    g_var.__api_name__ = 'report_request'
+    g_var.__api_description__ = 'queue the map report; the worker builds it and emails it to the user'
 
     if not current_user.is_authenticated:
         raise AppMessageException('unauthorized', error=ErrorCodeEnum.ERR_NOAUTH)
@@ -705,16 +706,17 @@ def report():
     # (reportlab) is not installed yet
     from application.logic.luma.report import service as report_service
 
-    content, mimetype, filename = report_service.build_report(known_session, current_user, inputs=data.get('inputs'))
+    # checked now, while the user can still be told
+    report_service.require_saved(known_session.id)
 
-    # Sent inside JSON rather than as a file response: download managers (IDM)
-    # take over file responses and request them again without the login header,
-    # so the user gets a login prompt instead of the report.
+    publish(os.environ.get('PUBSUB_TOPIC_EXPORT', 'luma-export-jobs'), report_queue_message.encode(
+        known_session.id, current_user.id,
+        inputs=report_service.clean_inputs(data.get('inputs')), language=data.get('language')))
+
     return make_response(jsonify(success_handler({
-        'filename': filename,
-        'mimetype': mimetype,
-        'content': base64.b64encode(content).decode('ascii'),
-    })), 200)
+        'message': 'the report will be emailed when it is ready',
+        'email': current_user.email,
+    })), 202)
 
 
 @luma_apis_blueprint.route('/download-status', methods=['GET'])

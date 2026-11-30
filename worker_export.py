@@ -19,6 +19,7 @@ from application.models.user import Session, Account
 from application.logic.luma.gcs_export import export_to_gcs, write_author_metadata
 from application.logic.luma import export_job as export_job_logic
 from application.logic.luma import predictor as predictor_logic
+from application.logic.luma.report import queue_message as report_queue_message
 from application.logic.geos import aoi as aoi_logic
 
 _, _PROJECT_ID = google.auth.default()
@@ -63,7 +64,25 @@ def _build_metadata(luma, session, train_gdf):
     return {'author': author, 'user_input': user_input}
 
 
+def handle_report_request(request):
+    with app.app_context():
+        try:
+            # imported here so map exports still run where the report's
+            # package (reportlab) is not installed yet
+            from application.logic.luma.report import delivery
+            delivery.deliver(request)
+            print('worker: report request for session {} handled'.format(request['session_id']))
+        except Exception as e:
+            print('worker: report request for session {} failed — {}'.format(request['session_id'], e))
+
+
 def handle_message(message):
+    report_request = report_queue_message.decode(message.data.decode())
+    if report_request:
+        handle_report_request(report_request)
+        message.ack()
+        return
+
     job_id = message.data.decode()
     with app.app_context():
         job = ExportJob.query.get(job_id)

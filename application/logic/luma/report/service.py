@@ -65,7 +65,7 @@ def _separability(session_id):
         return None
 
 
-def _clean_inputs(inputs):
+def clean_inputs(inputs):
     cleaned = {}
     for key in INPUT_KEYS:
         value = (inputs or {}).get(key) if isinstance(inputs, dict) else None
@@ -86,7 +86,7 @@ def _ge_version():
 
 
 def _meta(known_session, account, known_aoi, generation, thematic, inputs):
-    meta = _clean_inputs(inputs)
+    meta = clean_inputs(inputs)
 
     regency = regency_logic.find_regency(known_aoi.regency_code) if known_aoi.regency_code else None
     if regency:
@@ -107,14 +107,20 @@ def _meta(known_session, account, known_aoi, generation, thematic, inputs):
     return meta
 
 
-def build_report(known_session, account, inputs=None):
-    """Returns (file bytes, mimetype, download name) for the session's current map."""
-    session_id = known_session.id
+def require_saved(session_id):
+    """The saved run a report is built from: (report data row, export job). Raises when there is no map yet."""
     row = store.get(session_id)
     job = export_job_logic.get_export_job(session_id)
     if not row or not row.generation or not job or not job.ee_image_serialized:
         raise AppMessageException('no report data found, please run lulc-map first',
                                   error=ErrorCodeEnum.ERR_VALIDATION)
+    return row, job
+
+
+def build_report(known_session, account, inputs=None):
+    """Returns (file bytes, mimetype, download name) for the session's current map."""
+    session_id = known_session.id
+    row, job = require_saved(session_id)
 
     known_aoi, aoi = aoi_logic.get_ee_aoi(session_id)
     generation, thematic = row.generation, row.thematic

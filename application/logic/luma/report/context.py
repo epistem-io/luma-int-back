@@ -41,8 +41,8 @@ AOI_METHOD_LABELS = {
 }
 SCHEME_LABELS = {'default': 'skema bawaan Epistem', 'custom': 'skema klasifikasi buatan pengguna'}
 SAMPLE_SOURCE_LABELS = {
-    'upload': 'diunggah oleh pengguna',
-    'onscreen': 'dibuat langsung di peta oleh pengguna (on-screen sampling)',
+    'upload': 'unggahan pengguna',
+    'onscreen': 'pengambilan sampel langsung di peta oleh pengguna (on-screen sampling)',
 }
 
 # code -> (full name, what it helps recognise). The second column is report copy:
