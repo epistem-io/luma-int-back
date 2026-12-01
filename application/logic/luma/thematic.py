@@ -28,22 +28,49 @@ def parse_validation_file(known_session, filepath):
     if confidence < 1.0:
         raise AppMessageException('not all of the class is match with the reference class', error=ErrorCodeEnum.ERR_VALIDATION)
 
-    reference_dict_type = 'id'
-    try:
-        if reference_dict_name.get(str(gdf[target_field].iloc[0]).lower()):
-            reference_dict_type = 'name'
-    except Exception:
-        pass
+    # Same checks as training_data.process_file.
+    # find_lulc_column leaves empty cells out of the match rate, so a 100% match
+    # can still contain points without a class.
+    empty_count = int(gdf[target_field].isna().sum())
+    if empty_count:
+        raise AppMessageException(
+            f'{empty_count} of {len(gdf)} points have no value in the class column "{target_field}"',
+            error=ErrorCodeEnum.ERR_VALIDATION
+        )
 
-    if gdf.crs is None or gdf.crs.to_epsg() != 4326:
+    # No .prj in the zip: the coordinates cannot be placed on the map.
+    if gdf.crs is None:
+        raise AppMessageException(
+            'the shapefile has no coordinate system: add its .prj file to the zip',
+            error=ErrorCodeEnum.ERR_VALIDATION
+        )
+
+    if gdf.crs.to_epsg() != 4326:
         gdf = gdf.to_crs(epsg=4326)
 
-    if reference_dict_type == 'name':
-        gdf[CLASS_PROPERTY] = [
-            reference_dict_name[str(v).strip().lower()]['id'] for v in gdf[target_field]
-        ]
-    else:
-        gdf[CLASS_PROPERTY] = [int(v) for v in gdf[target_field]]
+    # Class ids as text, so "1" in a text column resolves like 1 in a number
+    # column. find_lulc_column already compares ids this way.
+    reference_dict_id_text = {str(class_id).lower(): reference for class_id, reference in reference_dict_id.items()}
+
+    # Resolve each value on its own (a class name, or a class id as a number or
+    # as text), so a column that mixes names and ids still maps.
+    class_ids = []
+    for value in gdf[target_field]:
+        if isinstance(value, str):
+            key = value.strip().lower()
+            reference = reference_dict_name.get(key) or reference_dict_id_text.get(key)
+        else:
+            reference = reference_dict_id.get(value)
+
+        if reference is None:
+            raise AppMessageException(
+                f'class "{value}" in column "{target_field}" is not in the reference class',
+                error=ErrorCodeEnum.ERR_VALIDATION
+            )
+
+        class_ids.append(reference['id'])
+
+    gdf[CLASS_PROPERTY] = class_ids
 
     return gdf[[CLASS_PROPERTY, 'geometry']]
 
