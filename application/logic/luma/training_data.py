@@ -72,30 +72,70 @@ def process_file(known_session, aoi, filepath):
 
     if confidence < 1.0:
         raise AppMessageException('not all of the class is match with the reference class', error=ErrorCodeEnum.ERR_VALIDATION)
-    
-    reference_dict_type = 'id'
-    try:
-        if reference_dict_name.get(gdf[target_field].iloc[0].lower()):
-            reference_dict_type = 'name'
-    except:
-        pass
-    
+
+    # find_lulc_column leaves empty cells out of the match rate, so a 100% match
+    # can still contain points without a class.
+    empty_count = int(gdf[target_field].isna().sum())
+    if empty_count:
+        raise AppMessageException(
+            f'{empty_count} of {len(gdf)} points have no value in the class column "{target_field}"',
+            error=ErrorCodeEnum.ERR_VALIDATION
+        )
+
+    # No .prj in the zip: the coordinates cannot be placed on the map.
+    if gdf.crs is None:
+        raise AppMessageException(
+            'the shapefile has no coordinate system: add its .prj file to the zip',
+            error=ErrorCodeEnum.ERR_VALIDATION
+        )
+
+    # A row whose shape is null or empty has no location to sample.
+    missing_geom_count = int((gdf.geometry.isna() | gdf.geometry.is_empty).sum())
+    if missing_geom_count:
+        raise AppMessageException(
+            f'{missing_geom_count} of {len(gdf)} rows in the shapefile have no geometry',
+            error=ErrorCodeEnum.ERR_VALIDATION
+        )
+
     print(reference_dict_name)
     print(reference_dict_id)
 
     if gdf.crs.to_epsg() != 4326:
         gdf = gdf.to_crs(epsg=4326)
-    
-    records = [
-        {
+
+    # Class ids as text, so "1" in a text column resolves like 1 in a number
+    # column. find_lulc_column already compares ids this way.
+    reference_dict_id_text = {str(class_id).lower(): reference for class_id, reference in reference_dict_id.items()}
+
+    # Read the class column by label, not through itertuples(): itertuples()
+    # renames any column that is not a plain Python identifier (`class`, `def`,
+    # `_id`, `1kelas`, ...) to `_1`, `_2`, ..., so getattr(row, name) fails.
+    records = []
+    for value, geom in zip(gdf[target_field], gdf.geometry):
+        class_name = None
+        if isinstance(value, str):
+            key = value.strip().lower()
+            reference = reference_dict_name.get(key)
+            if reference:
+                class_name = value  # a class name is echoed as written in the file
+            else:
+                reference = reference_dict_id_text.get(key)
+        else:
+            reference = reference_dict_id.get(value)
+
+        if reference is None:
+            raise AppMessageException(
+                f'class "{value}" in column "{target_field}" is not in the reference class',
+                error=ErrorCodeEnum.ERR_VALIDATION
+            )
+
+        records.append({
             'session_id': known_session.id,
-            'class_id': getattr(row, target_field) if reference_dict_type == 'id' else reference_dict_name[getattr(row, target_field).lower()]['id'],
-            'class_name': getattr(row, target_field) if reference_dict_type == 'name' else reference_dict_id[getattr(row, target_field)]['name'],
-            'class_color': reference_dict_name[getattr(row, target_field).lower()]['color'] if reference_dict_type == 'name' else reference_dict_id[getattr(row, target_field)]['color'],
-            "geom": from_shape(row.geometry, srid=4326)
-        }
-        for row in gdf.itertuples()
-    ]
+            'class_id': reference['id'],
+            'class_name': class_name or reference['name'],
+            'class_color': reference['color'],
+            'geom': from_shape(geom, srid=4326)
+        })
 
     return [{
         'class_id': n['class_id'],
