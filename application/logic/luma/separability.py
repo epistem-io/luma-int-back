@@ -4,7 +4,11 @@ from application import db
 from application.logic.geos.aoi import converter
 from application.logic.luma import predictor as predictor_logic
 from application.logic.luma.composite import build_composite
-from application.logic.luma.separability_summary import build_summary, build_comparison
+from application.logic.luma.separability_summary import (
+    build_comparison,
+    build_silhouette_summary,
+    build_summary,
+)
 
 from luma_ge.sample_data_quality import sample_quality
 
@@ -75,7 +79,8 @@ def analyze(known_session, aoi, luma, scale=None, max_pixels_per_class=None):
 
 def analyze_detailed(known_session, aoi, luma, scale=None, max_pixels_per_class=None):
     """
-    Run the class separability analysis for a session's training points.
+    Run the class separability analysis for a session's training points
+    (step 3), with Transformed Divergence on the composite's bands.
     Returns {'summary', 'pixel_counts': {class_id: valid pixels},
     'pairs': [{a, b, td}] lowest TD first}, or None when it cannot be computed.
 
@@ -121,12 +126,17 @@ def analyze_detailed(known_session, aoi, luma, scale=None, max_pixels_per_class=
 def analyze_with_predictors(known_session, aoi, luma, predictor_ids, scale=None, max_pixels_per_class=None):
     """
     Separability of the training classes on the composite plus the given
-    predictors, with a before/after comparison (composite only vs. composite
-    plus predictors).
+    predictors (step 4), with a before/after comparison (composite only vs.
+    composite plus predictors).
 
-    Both sets are measured on the same extracted sample: Earth Engine drops a
-    sample pixel when any band is masked there (radar edges, for example), so
-    the 'composite' numbers here can differ a little from analyze().
+    Each set gets two measures, on the same extracted sample:
+      - TD, the score step 4 shows, on the same scale as analyze() in step 3;
+      - the silhouette score (luma_ge compute_silhouette_analysis), which
+        decides whether the predictors helped: TD can only rise when bands
+        are added, so it cannot tell.
+    Earth Engine drops a sample pixel when any band is masked there (radar
+    edges, for example), so the 'composite' numbers here can differ a little
+    from analyze().
 
     -> {'sample_quality': TD summary on the stack (same shape as analyze()),
         'comparison': separability_summary.build_comparison() plus
@@ -175,9 +185,20 @@ def analyze_with_predictors(known_session, aoi, luma, predictor_ids, scale=None,
         )
         for key, bands in band_sets.items()
     }
-    silhouette_rows = analyzer.compare_predictor_sets(pixel_extract, band_sets).to_dict('records')
+    # The score with the predictors is what step 4 shows.
+    if td_summaries['with_predictors'] is None:
+        return None
 
-    comparison = build_comparison(band_sets, silhouette_rows, td_summaries)
+    silhouette_summaries = {
+        key: build_silhouette_summary(
+            uploaded_classes,
+            pixel_counts,
+            analyzer.compute_silhouette_analysis(pixel_extract, bands=bands),
+        )
+        for key, bands in band_sets.items()
+    }
+
+    comparison = build_comparison(band_sets, td_summaries, silhouette_summaries)
     comparison['predictors'] = [item['id'] for item in selection]
     comparison['skipped'] = skipped
 
