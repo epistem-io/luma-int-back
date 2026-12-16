@@ -3,7 +3,8 @@
 
 GOOD_TD = 1.8
 WEAK_TD = 1.0
-LOW_PIXEL_COUNT = 5
+
+LOW_PIXEL_COUNT = 30
 
 # Same thresholds as luma_ge sample_quality.separability_level('SILHOUETTE').
 GOOD_SILHOUETTE = 0.5
