@@ -19,6 +19,32 @@ def _overall_label(mean_td):
     return 'poor'
 
 
+def _class_coverage(uploaded_classes, pixel_counts, analyzed_class_ids):
+    """Which of the user's classes were analyzed, dropped or short of pixels."""
+    return {
+        'classes_total': len(uploaded_classes),
+        'classes_analyzed': len(analyzed_class_ids),
+        'classes_dropped': [
+            {
+                'class_id': c['class_id'],
+                'class_name': c['class_name'],
+                'reason': 'no valid pixels (masked/cloud-covered imagery at sample locations)',
+            }
+            for c in uploaded_classes if c['class_id'] not in analyzed_class_ids
+        ],
+        'low_sample_classes': [
+            {
+                'class_id': c['class_id'],
+                'class_name': c['class_name'],
+                'pixels': int(pixel_counts.get(c['class_id'], 0)),
+            }
+            for c in uploaded_classes
+            if c['class_id'] in analyzed_class_ids
+            and pixel_counts.get(c['class_id'], 0) < LOW_PIXEL_COUNT
+        ],
+    }
+
+
 def build_summary(uploaded_classes, pixel_counts, sep_df):
     """
     uploaded_classes: [{'class_id': int, 'class_name': str}] from the session's
@@ -39,26 +65,6 @@ def build_summary(uploaded_classes, pixel_counts, sep_df):
 
     analyzed_class_ids = {int(c) for c in set(sep_df['Class1_ID']).union(sep_df['Class2_ID'])}
     problem_class_ids = {int(c) for c in set(problem_df['Class1_ID']).union(problem_df['Class2_ID'])}
-
-    classes_dropped = [
-        {
-            'class_id': c['class_id'],
-            'class_name': c['class_name'],
-            'reason': 'no valid pixels (masked/cloud-covered imagery at sample locations)',
-        }
-        for c in uploaded_classes if c['class_id'] not in analyzed_class_ids
-    ]
-
-    low_sample_classes = [
-        {
-            'class_id': c['class_id'],
-            'class_name': c['class_name'],
-            'pixels': int(pixel_counts.get(c['class_id'], 0)),
-        }
-        for c in uploaded_classes
-        if c['class_id'] in analyzed_class_ids
-        and pixel_counts.get(c['class_id'], 0) < LOW_PIXEL_COUNT
-    ]
 
     problem_pairs = []
     for _, row in problem_df.iterrows():
@@ -81,10 +87,7 @@ def build_summary(uploaded_classes, pixel_counts, sep_df):
             'total': int(len(sep_df))
         },
         'classes_good': len(analyzed_class_ids) - len(problem_class_ids),
-        'classes_total': len(uploaded_classes),
-        'classes_analyzed': len(analyzed_class_ids),
-        'classes_dropped': classes_dropped,
-        'low_sample_classes': low_sample_classes,
+        **_class_coverage(uploaded_classes, pixel_counts, analyzed_class_ids),
         'problem_pairs': problem_pairs
     }
 
@@ -97,40 +100,70 @@ def silhouette_label(score):
     return 'poor'
 
 
-def build_comparison(band_sets, silhouette_rows, td_summaries):
+def build_silhouette(analysis, uploaded_classes, pixel_counts):
+    """
+    Silhouette view of the same classes build_summary() scores with TD: the
+    overall score, how many class pairs and classes are good, and the classes
+    short of pixels. None when there was nothing to compare.
+
+    analysis: result of luma_ge compute_silhouette_analysis()
+    uploaded_classes, pixel_counts: as in build_summary()
+    """
+    per_class = analysis['per_class_df']
+    if per_class.empty:
+        return None
+
+    names = {c['class_id']: c['class_name'] for c in uploaded_classes}
+    matrix = analysis['pairwise_matrix']
+    class_ids = list(matrix)
+    pairs = [
+        (matrix[a][b], a, b)
+        for i, a in enumerate(class_ids) for b in class_ids[i + 1:]
+    ]
+    levels = [silhouette_label(score) for score, _a, _b in pairs]
+    worst_score, worst_a, worst_b = min(pairs, key=lambda pair: pair[0])
+    overall = round(float(analysis['overall_score']), 3)
+
+    return {
+        'overall': overall,
+        'level': silhouette_label(overall),
+        'mean_pairwise': round(sum(score for score, _a, _b in pairs) / len(pairs), 3),
+        'min_pairwise': round(worst_score, 3),
+        'worst_pair': '{} vs {}'.format(names.get(int(worst_a), worst_a), names.get(int(worst_b), worst_b)),
+        'negative_sample_ratio': round(float(per_class['Negative_Ratio'].mean()), 3),
+        'pair_counts': {
+            'good': levels.count('good'),
+            'weak': levels.count('med'),
+            'poor': levels.count('poor'),
+            'total': len(pairs),
+        },
+        'classes_good': int((per_class['Mean_Silhouette'] >= GOOD_SILHOUETTE).sum()),
+        **_class_coverage(uploaded_classes, pixel_counts, {int(c) for c in class_ids}),
+    }
+
+
+def build_comparison(band_sets, silhouettes, td_summaries):
     """
     Before/after view of separability for the predictor step.
 
     band_sets: {'composite': [bands], 'with_predictors': [bands]}, before first
-    silhouette_rows: records of luma_ge compare_predictor_sets(), one per set
+    silhouettes: {set key: build_silhouette(...) on that set's bands, or None}
     td_summaries: {set key: build_summary(...) on that set's bands, or None}
 
-    TD can only rise when bands are added, so the silhouette score (computed
-    on standardized features) is the measure that is comparable across sets.
+    TD is meant for the spectral bands alone (step 3) and can only rise when
+    bands are added, so the silhouette score (computed on standardized
+    features) is the one to show and compare once predictors are involved.
     """
-    rows = {row['Predictor_Set']: row for row in silhouette_rows}
-
-    sets = []
-    for key, bands in band_sets.items():
-        row = rows.get(key)
-        silhouette = None
-        if row is not None:
-            overall = float(row['Overall_Silhouette'])
-            silhouette = {
-                'overall': overall,
-                'level': silhouette_label(overall),
-                'mean_pairwise': float(row['Mean_Pairwise_Silhouette']),
-                'min_pairwise': float(row['Min_Pairwise_Silhouette']),
-                'worst_pair': str(row['Worst_Class_Pair']),
-                'negative_sample_ratio': float(row['Negative_Sample_Ratio']),
-            }
-        sets.append({
+    sets = [
+        {
             'key': key,
             'bands': list(bands),
             'num_bands': len(bands),
             'td': td_summaries.get(key),
-            'silhouette': silhouette,
-        })
+            'silhouette': silhouettes.get(key),
+        }
+        for key, bands in band_sets.items()
+    ]
 
     change = None
     if len(sets) >= 2 and sets[0]['silhouette'] and sets[-1]['silhouette']:
