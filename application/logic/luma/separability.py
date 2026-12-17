@@ -4,7 +4,7 @@ from application import db
 from application.logic.geos.aoi import converter
 from application.logic.luma import predictor as predictor_logic
 from application.logic.luma.composite import build_composite
-from application.logic.luma.separability_summary import build_summary, build_comparison
+from application.logic.luma.separability_summary import build_summary, build_silhouette, build_comparison
 
 from luma_ge.sample_data_quality import sample_quality
 
@@ -68,7 +68,11 @@ def _extract(train_gdf, image, aoi, scale, max_pixels_per_class):
 
 
 def analyze(known_session, aoi, luma, scale=None, max_pixels_per_class=None):
-    """Summary only: what the separability endpoint returns."""
+    """
+    Summary only: what the separability endpoint returns. The score is TD;
+    'silhouette' is the same sample's silhouette score, which the predictor
+    step shows as its score without predictors.
+    """
     detail = analyze_detailed(known_session, aoi, luma, scale=scale, max_pixels_per_class=max_pixels_per_class)
     return detail['summary'] if detail else None
 
@@ -111,6 +115,9 @@ def analyze_detailed(known_session, aoi, luma, scale=None, max_pixels_per_class=
     summary = build_summary(uploaded_classes, pixel_counts, sep_df)
     if summary is None:
         return None
+    summary['silhouette'] = build_silhouette(
+        analyzer.compute_silhouette_analysis(pixel_extract), uploaded_classes, pixel_counts
+    )
     pairs = [
         {'a': str(row['Class1_Name']), 'b': str(row['Class2_Name']), 'td': float(row['TD_Distance'])}
         for _, row in sep_df.sort_values('TD_Distance').iterrows()
@@ -175,9 +182,16 @@ def analyze_with_predictors(known_session, aoi, luma, predictor_ids, scale=None,
         )
         for key, bands in band_sets.items()
     }
-    silhouette_rows = analyzer.compare_predictor_sets(pixel_extract, band_sets).to_dict('records')
+    silhouettes = {
+        key: build_silhouette(
+            analyzer.compute_silhouette_analysis(pixel_extract, bands=bands),
+            uploaded_classes,
+            pixel_counts,
+        )
+        for key, bands in band_sets.items()
+    }
 
-    comparison = build_comparison(band_sets, silhouette_rows, td_summaries)
+    comparison = build_comparison(band_sets, silhouettes, td_summaries)
     comparison['predictors'] = [item['id'] for item in selection]
     comparison['skipped'] = skipped
 
