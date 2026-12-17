@@ -15,6 +15,10 @@ class Luma(db.Model):
     session_id = db.Column(db.String(36), db.ForeignKey('user_session.id'), index=True, nullable=False)
     session = db.relationship('Session', backref='luma')
 
+    # 1 = the session's only map (Generate Map) or the earlier period
+    # (Identify Change); 2 = the later period (Identify Change only).
+    map_index = db.Column(db.Integer, nullable=False, default=1, server_default='1')
+
     start_date = db.Column(db.DateTime, nullable=True)
     end_date = db.Column(db.DateTime, nullable=True)
     landsat_version = db.Column(db.String(10), nullable=True)
@@ -47,6 +51,7 @@ class Luma(db.Model):
             'predictor_config': self.predictor_config,
             'use_predictor': self.use_predictor,
             'session_id': self.session_id,
+            'map_index': self.map_index,
 
             'created_date': self.created_date.isoformat() if self.created_date else None,
             'modified_date': self.modified_date.isoformat() if self.modified_date else None,

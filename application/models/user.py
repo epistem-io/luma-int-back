@@ -175,11 +175,14 @@ class Project(db.Model):
         }
 
     def to_summary_json(self):
+        # imported here: models must not import logic at module load
+        from application.logic.user.project_rules import checkpoint_workflow
         checkpoint = self.checkpoint if isinstance(self.checkpoint, dict) else {}
         return {
             'id': self.id,
             'name': self.name,
             'last_step': checkpoint.get('lastStepWithData'),
+            'workflow': checkpoint_workflow(checkpoint),
             'shared_from': self.shared_from,
             'created_date': self.created_date.isoformat() if self.created_date else None,
             'modified_date': self.modified_date.isoformat() if self.modified_date else None,

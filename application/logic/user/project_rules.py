@@ -21,3 +21,13 @@ def rewrite_checkpoint_session(checkpoint, new_session_id):
     out = dict(checkpoint)
     out['sessionId'] = new_session_id
     return out
+
+# The page (wizard) a saved project belongs to. Checkpoints written before
+# Identify Change existed carry no 'workflow' key: they are Generate Map.
+WORKFLOWS = ('generate', 'change')
+
+def checkpoint_workflow(checkpoint):
+    if not isinstance(checkpoint, dict):
+        return 'generate'
+    workflow = checkpoint.get('workflow')
+    return workflow if workflow in WORKFLOWS else 'generate'

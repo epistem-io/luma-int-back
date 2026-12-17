@@ -20,6 +20,7 @@ _spec.loader.exec_module(project_rules)
 normalize_email = project_rules.normalize_email
 validate_project_name = project_rules.validate_project_name
 rewrite_checkpoint_session = project_rules.rewrite_checkpoint_session
+checkpoint_workflow = project_rules.checkpoint_workflow
 
 
 class NormalizeEmailTest(unittest.TestCase):
@@ -63,3 +64,16 @@ class RewriteCheckpointSessionTest(unittest.TestCase):
     def test_non_dict_raises(self):
         with self.assertRaises(ValueError):
             rewrite_checkpoint_session(['not', 'a', 'dict'], 'new')
+
+
+class CheckpointWorkflowTest(unittest.TestCase):
+    def test_absent_means_generate(self):
+        self.assertEqual(checkpoint_workflow({'sessionId': 'a'}), 'generate')
+
+    def test_change_is_kept(self):
+        self.assertEqual(checkpoint_workflow({'workflow': 'change'}), 'change')
+
+    def test_unknown_or_broken_means_generate(self):
+        self.assertEqual(checkpoint_workflow({'workflow': 'x'}), 'generate')
+        self.assertEqual(checkpoint_workflow(None), 'generate')
+        self.assertEqual(checkpoint_workflow('oops'), 'generate')

@@ -20,6 +20,7 @@ from application.logic.geos import aoi as aoi_logic
 from application.logic.user import session as session_logic
 from application.logic.luma import image_mosaic, lulc_classes, training_data, test, luma as luma_logic, lulc_map, predictor, separability, thematic, export_job as export_job_logic
 from application.logic.luma import composite as composite_logic
+from application.logic.luma.map_rules import parse_map_index, row_map_index
 from application.logic.luma import predictor_optimizer
 from application.logic.luma.gcs_export import write_author_metadata
 from application.logic.luma.report import store as report_store
@@ -46,6 +47,12 @@ def generate_image_mosaic():
     landsat_version = data.get('landsat_version', 'L8_SR')
     cloud_cover = data.get('cloud_cover', 30)
     spatial_resolution = data.get('spatial_resolution', 30)
+
+    # Identify Change sends 1 or 2; Generate Map sends nothing.
+    try:
+        map_index = parse_map_index(data.get('map_index'))
+    except ValueError as e:
+        raise AppMessageException(str(e), error=ErrorCodeEnum.ERR_VALIDATION)
 
     if not start_date:
         raise AppMessageException('please input: start date, format: yyyy-mm-dd', error=ErrorCodeEnum.ERR_VALIDATION)
@@ -89,7 +96,7 @@ def generate_image_mosaic():
     # test.test_load_training_data(aoi)
 
     mosaic_results = image_mosaic.generate(session_id, aoi, start_date, end_date, landsat_version, cloud_cover, spatial_resolution)
-    luma_logic.save_param(known_session, start_date, end_date, landsat_version, cloud_cover, spatial_resolution)
+    luma_logic.save_param(known_session, start_date, end_date, landsat_version, cloud_cover, spatial_resolution, map_index=map_index)
 
     results = {
         'message': 'success',
@@ -113,8 +120,13 @@ def image_mosaic_download_url():
 
     session_id = request.args.get('session_id', '')
 
+    try:
+        map_index = row_map_index(parse_map_index(request.args.get('map_index')))
+    except ValueError as e:
+        raise AppMessageException(str(e), error=ErrorCodeEnum.ERR_VALIDATION)
+
     known_session = session_logic.get_session(session_id, validate=True)
-    known_luma = luma_logic.get(known_session, validate=True)
+    known_luma = luma_logic.get(known_session, validate=True, map_index=map_index)
     known_aoi, aoi = aoi_logic.get_ee_aoi(session_id)
 
     start_date = arrow.get(known_luma.start_date).format('YYYY-MM-DD')
