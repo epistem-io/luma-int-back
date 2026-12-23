@@ -4,7 +4,9 @@ from application import db
 from application.logic.geos.aoi import converter
 from application.logic.luma import predictor as predictor_logic
 from application.logic.luma.composite import build_composite
-from application.logic.luma.separability_summary import build_summary, build_silhouette, build_comparison
+from application.logic.luma.separability_summary import (
+    build_summary, build_silhouette, build_comparison, small_sample_pairs,
+)
 
 from luma_ge.sample_data_quality import sample_quality
 
@@ -119,8 +121,10 @@ def analyze_detailed(known_session, aoi, luma, scale=None, max_pixels_per_class=
     summary = build_summary(uploaded_classes, pixel_counts, sep_df)
     if summary is None:
         return None
-    summary['silhouette'] = build_silhouette(
-        analyzer.compute_silhouette_analysis(pixel_extract), uploaded_classes, pixel_counts
+    silhouette_analysis = analyzer.compute_silhouette_analysis(pixel_extract)
+    summary['silhouette'] = build_silhouette(silhouette_analysis, uploaded_classes, pixel_counts)
+    summary['small_sample_pairs'] = small_sample_pairs(
+        silhouette_analysis, uploaded_classes, pixel_counts, summary['problem_pairs']
     )
     pairs = [
         {'a': str(row['Class1_Name']), 'b': str(row['Class2_Name']), 'td': float(row['TD_Distance'])}
