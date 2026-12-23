@@ -120,7 +120,12 @@ class TrainingData(db.Model):
 
     session_id = db.Column(db.String(36), db.ForeignKey('user_session.id'), index=True, nullable=False)
     session = db.relationship('Session', backref='luma_training_data')
-    
+
+    # The map these samples belong to, same numbering as Luma.map_index:
+    # 1 = the session's only map (Generate Map) or the earlier period
+    # (Identify Change); 2 = the later period (Identify Change only).
+    map_index = db.Column(db.Integer, nullable=False, default=1, server_default='1')
+
     class_id = db.Column(db.Integer, nullable=True)
     class_name = db.Column(db.String(256), nullable=True)
     class_color = db.Column(db.String(20), nullable=True)
@@ -133,6 +138,7 @@ class TrainingData(db.Model):
         return {
             'id': self.id,
             'session_id': self.session_id,
+            'map_index': self.map_index,
 
             'class_id': self.class_id,
             'class_name': self.class_name,
@@ -143,16 +149,22 @@ class TrainingData(db.Model):
         }
     
     @staticmethod
-    def get_by_session_id(session_id, to_json=False):
+    def get_by_session_id(session_id, to_json=False, map_index=None):
+        """A session's samples; map_index None = every map's."""
+        filters = {'session_id': session_id}
+        if map_index is not None:
+            filters['map_index'] = map_index
+
         dt = db.session.query(
             TrainingData.session_id,
+            TrainingData.map_index,
             TrainingData.class_id,
             TrainingData.class_name,
             TrainingData.class_color,
             TrainingData.created_date,
             TrainingData.modified_date,
             db.func.ST_AsGeoJSON(TrainingData.geom).label("geom")
-        ).filter_by(session_id=session_id).all()
+        ).filter_by(**filters).all()
 
         if to_json:
             return [

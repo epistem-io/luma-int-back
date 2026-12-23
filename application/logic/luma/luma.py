@@ -68,3 +68,14 @@ def get(known_session, validate=False, map_index=1):
     if not known_luma and validate:
         raise AppMessageException('luma params data (step-1) not found')
     return known_luma
+
+
+def map_indexes(known_session):
+    """The maps a session has step-1 settings for: [1], or [1, 2] for Identify Change."""
+    rows = (
+        db.session.query(Luma.map_index)
+        .filter_by(session_id=known_session.id)
+        .distinct()
+        .all()
+    )
+    return sorted({row.map_index for row in rows}) or [1]

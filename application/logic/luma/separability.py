@@ -11,8 +11,11 @@ from luma_ge.sample_data_quality import sample_quality
 MAX_PIXELS_PER_CLASS = 5000
 
 
-def training_gdf(session_id):
-    """The session's training data as a GeoDataFrame (class_id, class_name, class_color, geometry)."""
+def training_gdf(session_id, map_index=1):
+    """
+    One map's training data as a GeoDataFrame (class_id, class_name,
+    class_color, geometry). map_index 1 is all a Generate Map session has.
+    """
     return gpd.read_postgis(
         db.text(
         '''
@@ -22,13 +25,13 @@ def training_gdf(session_id):
             class_color,
             geom geometry
         from luma_training_data
-        where session_id = :session_id
+        where session_id = :session_id and map_index = :map_index
         order by class_id
         '''
         ),
         db.engine,
         geom_col='geometry',
-        params={'session_id': session_id}
+        params={'session_id': session_id, 'map_index': map_index}
     )
 
 
@@ -92,7 +95,8 @@ def analyze_detailed(known_session, aoi, luma, scale=None, max_pixels_per_class=
     scale = scale or luma.spatial_resolution
     max_pixels_per_class = max_pixels_per_class or MAX_PIXELS_PER_CLASS
 
-    train_gdf = training_gdf(known_session.id)
+    # `luma` is one map's step-1 settings: score that map's samples on it.
+    train_gdf = training_gdf(known_session.id, luma.map_index or 1)
 
     if train_gdf.empty or train_gdf['class_id'].nunique() < 2:
         return None
@@ -143,7 +147,7 @@ def analyze_with_predictors(known_session, aoi, luma, predictor_ids, scale=None,
     scale = scale or luma.spatial_resolution
     max_pixels_per_class = max_pixels_per_class or MAX_PIXELS_PER_CLASS
 
-    train_gdf = training_gdf(known_session.id)
+    train_gdf = training_gdf(known_session.id, luma.map_index or 1)
 
     if train_gdf.empty or train_gdf['class_id'].nunique() < 2:
         return None

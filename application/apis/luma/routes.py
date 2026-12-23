@@ -34,6 +34,14 @@ from application.utils.common import check_file, save_uploaded_file, remove_tree
 from application.utils.common import get_json
 
 
+def _map_index_arg(raw):
+    """A request's map number: 1, 2, or None when it was not sent."""
+    try:
+        return parse_map_index(raw)
+    except ValueError as e:
+        raise AppMessageException(str(e), error=ErrorCodeEnum.ERR_VALIDATION)
+
+
 @luma_apis_blueprint.route('/image-mosaic', methods=['GET'])
 @cross_origin()
 def generate_image_mosaic():
@@ -170,10 +178,13 @@ def define_lulc_classes():
 
     classes = lulc_classes.process(known_session, classes, None, None)
 
+    # The classes are shared by every map of the session, so new classes
+    # clear every map's samples.
+    map_indexes = luma_logic.map_indexes(known_session)
     training_data.delete(known_session, commit=True)
     if lulc_classes.is_default_scheme(classes):
-        training_data.set_default_training_points(known_session)
-    dt = training_data.get_with_geometry(known_session)
+        training_data.set_default_training_points(known_session, map_indexes)
+    dt = training_data.get_with_geometry(known_session, map_index=1)
 
     results = {
         'message': 'success',
@@ -181,6 +192,9 @@ def define_lulc_classes():
         'training_data': dt,
         'training_data_summary': training_data.get_summary(known_session)
     }
+    # Identify Change: map 2's samples, same shape as training_data.
+    if 2 in map_indexes:
+        results['training_data_2'] = training_data.get_with_geometry(known_session, map_index=2)
 
     return make_response(jsonify(success_handler(results)), 200)
 
@@ -241,11 +255,13 @@ def training_data_post():
     
     session_id = data.get('session_id', '')
     input_data = data.get('training_data', [])
+    # Identify Change sends 1 or 2; Generate Map sends nothing (map 1).
+    map_index = row_map_index(_map_index_arg(data.get('map_index')))
 
     known_session = session_logic.get_session(session_id, validate=True)
-    luma = luma_logic.get(known_session, validate=True)
+    luma = luma_logic.get(known_session, validate=True, map_index=map_index)
 
-    dt = training_data.process(known_session, input_data)
+    dt = training_data.process(known_session, input_data, map_index=map_index)
     
     results = {
         'message': 'success',
@@ -300,9 +316,11 @@ def training_data_delete():
     g_var.__api_description__ = 'training_data_delete'
     
     session_id = request.args.get('session_id', '')
+    # With a map number only that map's samples go; without one, all of them.
+    map_index = _map_index_arg(request.args.get('map_index'))
     known_session = session_logic.get_session(session_id, validate=True)
 
-    training_data.delete(known_session, commit=True)
+    training_data.delete(known_session, commit=True, map_index=map_index)
     
     results = {
         'message': 'success',
@@ -779,8 +797,12 @@ def training_data_separability():
     scale = _optional_int('scale', 10, 1000)
     max_pixels_per_class = _optional_int('max_pixels_per_class', 1000, 10000)
 
+    # Identify Change scores each map on its own: that map's samples on that
+    # map's composite. Generate Map sends nothing (map 1).
+    map_index = row_map_index(_map_index_arg(request.args.get('map_index')))
+
     known_session = session_logic.get_session(session_id, validate=True)
-    luma = luma_logic.get(known_session, validate=True)
+    luma = luma_logic.get(known_session, validate=True, map_index=map_index)
     known_aoi, aoi = aoi_logic.get_ee_aoi(session_id)
 
     # With ?predictors= the analysis runs on the composite plus those

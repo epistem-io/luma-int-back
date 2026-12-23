@@ -10,15 +10,24 @@ from shapely.geometry import shape, mapping
 from geoalchemy2.shape import from_shape, to_shape
 
 
-def get(known_session):
-    return TrainingData.query.filter_by(session_id=known_session.id).all()
+# map_index, throughout this module: which map's samples (see
+# TrainingData.map_index). Where it defaults to None it means every map of
+# the session; where it defaults to 1 it means the session's first (or only)
+# map, which is all a Generate Map session has.
+
+def get(known_session, map_index=None):
+    query = TrainingData.query.filter_by(session_id=known_session.id)
+    if map_index is not None:
+        query = query.filter_by(map_index=map_index)
+    return query.all()
 
 
-def get_with_geometry(known_session):
-    return TrainingData.get_by_session_id(known_session.id, to_json=True)
+def get_with_geometry(known_session, map_index=None):
+    return TrainingData.get_by_session_id(known_session.id, to_json=True, map_index=map_index)
 
 
-def process(known_session, input_data):
+def process(known_session, input_data, map_index=1):
+    """Replace one map's samples with input_data. The other map's are kept."""
     if type(input_data) != list:
         raise AppMessageException('invalid input: training data must be list', error=ErrorCodeEnum.ERR_VALIDATION)
 
@@ -42,13 +51,14 @@ def process(known_session, input_data):
 
         records.append({
             'session_id': known_session.id,
+            'map_index': map_index,
             'class_id': class_id,
             'class_name': reference_dict_id[class_id]['name'],
             'class_color': reference_dict_id[class_id]['color'],
             'geom': from_shape(geom, srid=4326)
         })
 
-    delete(known_session)
+    delete(known_session, map_index=map_index)
     db.session.bulk_insert_mappings(TrainingData, records)
     db.session.commit()
 
@@ -58,7 +68,8 @@ def process(known_session, input_data):
         'class_name': n['class_name'],
         'class_color': n['class_color'],
         'geometry': mapping(to_shape(n['geom'])),
-        'session_id': n['session_id']
+        'session_id': n['session_id'],
+        'map_index': n['map_index']
     } for n in records]
 
 def process_file(known_session, aoi, filepath):
@@ -197,20 +208,29 @@ def find_lulc_column(gdf, reference_set):
     return best_col, highest_match_rate
 
 
-def delete(known_session, commit=False):
-    TrainingData.query.filter_by(session_id=known_session.id).delete()
+def delete(known_session, commit=False, map_index=None):
+    query = TrainingData.query.filter_by(session_id=known_session.id)
+    if map_index is not None:
+        query = query.filter_by(map_index=map_index)
+    query.delete()
     if commit:
         db.session.commit()
 
 
-def set_default_training_points(known_session):
+def set_default_training_points(known_session, map_indexes=(1,)):
+    """
+    Place the default scheme's reference points for each of the given maps.
+    The reference points have no date, so both maps of an Identify Change
+    session get the same ones.
+    """
     query = '''
     insert into luma_training_data (
-        session_id, class_id, class_name, class_color, 
+        session_id, map_index, class_id, class_name, class_color, 
         geom, created_date, modified_date
     )
     select
         :session_id session_id,
+        :map_index map_index,
         classes.class_id,
         classes.class_name,
         classes.class_color,
@@ -223,11 +243,12 @@ def set_default_training_points(known_session):
     where aoi.session_id = :session_id and classes.class_id is not null
     '''
 
-    db.session.execute(db.text(query), {'session_id': known_session.id})
+    for map_index in map_indexes:
+        db.session.execute(db.text(query), {'session_id': known_session.id, 'map_index': map_index})
     db.session.commit()
 
 
-def get_summary(known_session):
+def get_summary(known_session, map_index=1):
     query = (
         db.select(
             TrainingData.class_id,
@@ -236,6 +257,7 @@ def get_summary(known_session):
             db.func.count().label("count"),
         )
         .where(TrainingData.session_id == known_session.id)
+        .where(TrainingData.map_index == map_index)
         .group_by(
             TrainingData.class_id,
             TrainingData.class_name,
