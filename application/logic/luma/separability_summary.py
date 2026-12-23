@@ -3,7 +3,8 @@
 
 GOOD_TD = 1.8
 WEAK_TD = 1.0
-LOW_PIXEL_COUNT = 5
+
+LOW_PIXEL_COUNT = 30
 
 # Same thresholds as luma_ge sample_quality.separability_level('SILHOUETTE').
 GOOD_SILHOUETTE = 0.5
@@ -139,6 +140,46 @@ def build_silhouette(analysis, uploaded_classes, pixel_counts):
         'classes_good': int((per_class['Mean_Silhouette'] >= GOOD_SILHOUETTE).sum()),
         **_class_coverage(uploaded_classes, pixel_counts, {int(c) for c in class_ids}),
     }
+
+
+def small_sample_pairs(analysis, uploaded_classes, pixel_counts, listed_pairs=()):
+    """
+    Class pairs TD cannot be trusted on, because a class has fewer than
+    LOW_PIXEL_COUNT pixels, that the pairwise silhouette score rates below
+    good; least separable first. With fewer pixels than bands TD gives a pair
+    2.0 whatever its pixels are, so the sample quality card lists these pairs
+    after TD's problem pairs.
+
+    analysis: result of luma_ge compute_silhouette_analysis()
+    uploaded_classes, pixel_counts: as in build_summary()
+    listed_pairs: build_summary()'s 'problem_pairs'; a pair in it is left out
+    """
+    matrix = analysis['pairwise_matrix']
+    names = {c['class_id']: c['class_name'] for c in uploaded_classes}
+    listed = {frozenset((str(pair['Class1_ID']), str(pair['Class2_ID']))) for pair in listed_pairs}
+    class_ids = list(matrix)
+
+    pairs = []
+    for i, a in enumerate(class_ids):
+        for b in class_ids[i + 1:]:
+            pixels_a, pixels_b = pixel_counts.get(int(a), 0), pixel_counts.get(int(b), 0)
+            if min(pixels_a, pixels_b) >= LOW_PIXEL_COUNT:
+                continue
+            # A pair needs three pixels for a silhouette score; luma_ge gives 0.0 below that.
+            if pixels_a + pixels_b < 3:
+                continue
+            score = round(float(matrix[a][b]), 3)
+            if score >= GOOD_SILHOUETTE or frozenset((a, b)) in listed:
+                continue
+            pairs.append({
+                'Class1_ID': a,
+                'Class1_Name': names.get(int(a), a),
+                'Class2_ID': b,
+                'Class2_Name': names.get(int(b), b),
+                'Silhouette_Score': score,
+            })
+
+    return sorted(pairs, key=lambda pair: pair['Silhouette_Score'])
 
 
 def build_comparison(band_sets, silhouettes, td_summaries):
